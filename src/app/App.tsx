@@ -3,6 +3,27 @@ import {
   ShoppingBag, Home, User, MapPin, Plus, Minus, X, Check,
   ArrowLeft, Camera, Edit3, Package, Truck, Bell,
 } from "lucide-react";
+import logo from "../assets/logo.jpg";
+import { auth, db } from "../firebase";
+import {
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  ConfirmationResult,
+  onAuthStateChanged,
+  signOut
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  collection,
+  onSnapshot,
+  addDoc,
+  query,
+  where,
+  getDocs
+} from "firebase/firestore";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -392,6 +413,7 @@ function LoginScreen({
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [resetKey, setResetKey] = useState(0);
+  const [confirmResult, setConfirmResult] = useState<ConfirmationResult | null>(null);
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -399,41 +421,69 @@ function LoginScreen({
     return () => clearTimeout(t);
   }, [countdown]);
 
-  const handleGetOtp = () => {
+  useEffect(() => {
+    if (!window.recaptchaVerifier) {
+      window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+        size: "invisible",
+      });
+    }
+  }, []);
+
+  const handleGetOtp = async () => {
     const clean = phone.replace(/\D/g, "");
     if (clean.length !== 10) {
       showToast("Enter a valid 10-digit number", "error");
       return;
     }
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      const appVerifier = window.recaptchaVerifier;
+      const formattedNumber = `+91${clean}`;
+      const confirmation = await signInWithPhoneNumber(auth, formattedNumber, appVerifier);
+      setConfirmResult(confirmation);
       setStep("otp");
       setCountdown(60);
-      showToast("OTP sent! Use 123456");
-    }, 700);
+      showToast("OTP sent successfully!");
+    } catch (error: any) {
+      console.error("Error sending OTP:", error);
+      showToast("Failed to send OTP. " + (error.message || ""), "error");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleOtpDone = (otp: string) => {
-    if (otp !== "123456") {
-      showToast("Invalid OTP. Use 123456", "error");
-      setResetKey((k) => k + 1);
+  const handleOtpDone = async (otp: string) => {
+    if (!confirmResult) {
+      showToast("No active OTP request found", "error");
       return;
     }
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      await confirmResult.confirm(otp);
+      showToast("OTP verified successfully!", "success");
       const clean = phone.replace(/\D/g, "");
       const profile = DEMO_PROFILES[clean];
       if (profile) onLogin(profile);
       else navigate("register");
-    }, 500);
+    } catch (error: any) {
+      console.error("Error verifying OTP:", error);
+      showToast("Invalid OTP code", "error");
+      setResetKey((k) => k + 1);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
+      <div id="recaptcha-container"></div>
       <div className="flex-1 flex flex-col items-center justify-center px-6">
-        <div className="text-center mb-12">
+        <div className="text-center mb-8 flex flex-col items-center">
+          <img
+            src={logo}
+            alt="kavala logo"
+            className="w-24 h-24 rounded-2xl mb-4 shadow-md object-cover border border-[#e0d8c8]"
+          />
           <div className="text-5xl font-bold text-[#2d5a27] mb-2 tracking-tight">kavala.</div>
           <div className="text-[#5a5a4a] text-sm">Your neighbourhood marketplace</div>
         </div>
@@ -482,7 +532,7 @@ function LoginScreen({
                     onClick={() => {
                       setCountdown(60);
                       setResetKey((k) => k + 1);
-                      showToast("OTP resent! Use 123456");
+                      handleGetOtp();
                     }}
                   >
                     Resend OTP
@@ -500,37 +550,7 @@ function LoginScreen({
         </div>
       </div>
 
-      {/* Demo hint card */}
-      <div className="px-6 pb-10">
-        <div
-          className="bg-white rounded-2xl p-4"
-          style={{ border: "0.5px solid #e0d8c8" }}
-        >
-          <p className="text-[#5a5a4a] text-xs font-semibold uppercase tracking-wide mb-3">
-            Demo accounts · OTP: 123456
-          </p>
-          {[
-            { phone: "9876543210", role: "Seller", name: "Rajan Nair" },
-            { phone: "9876543211", role: "Buyer", name: "Meera Krishnan" },
-            { phone: "9876543212", role: "Volunteer", name: "Suresh Kumar" },
-          ].map((d) => (
-            <button
-              key={d.phone}
-              onClick={() => {
-                setPhone(d.phone);
-                setStep("phone");
-              }}
-              className="w-full flex items-center justify-between py-2.5"
-              style={{ borderTop: "0.5px solid #f0ebe0" }}
-            >
-              <span className="text-[#2a2a1a] text-sm font-medium">{d.name}</span>
-              <span className="text-[#5a5a4a] text-xs">
-                {d.phone} · <span className="text-[#2d5a27] font-medium">{d.role}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+
     </div>
   );
 }
@@ -548,6 +568,7 @@ function RegisterScreen({
 }) {
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role | null>(null);
+  const [fetchingLocation, setFetchingLocation] = useState(false);
 
   const roles: { key: Role; emoji: string; title: string; desc: string }[] = [
     {
@@ -567,39 +588,83 @@ function RegisterScreen({
   const handleSubmit = () => {
     if (!name.trim()) { showToast("Enter your full name", "error"); return; }
     if (!role) { showToast("Select your role", "error"); return; }
-    const profile: Profile = {
-      id: `${role.toLowerCase()}-${Date.now()}`,
-      phone: "new",
-      full_name: name.trim(),
-      role,
-      latitude: DEMO_LAT,
-      longitude: DEMO_LNG,
-    };
-    showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
-    onRegister(profile);
+    
+    setFetchingLocation(true);
+
+    if (navigator.geolocation) {
+      showToast("Requesting device location...", "success");
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const profile: Profile = {
+            id: `${role.toLowerCase()}-${Date.now()}`,
+            phone: "new",
+            full_name: name.trim(),
+            role,
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          };
+          setFetchingLocation(false);
+          showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
+          onRegister(profile);
+        },
+        (error) => {
+          console.warn("Geolocation failed or denied, using default Thrissur location:", error);
+          showToast("Location denied. Defaulting to Thrissur location.", "error");
+          const profile: Profile = {
+            id: `${role.toLowerCase()}-${Date.now()}`,
+            phone: "new",
+            full_name: name.trim(),
+            role,
+            latitude: DEMO_LAT,
+            longitude: DEMO_LNG,
+          };
+          setFetchingLocation(false);
+          showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
+          onRegister(profile);
+        },
+        { enableHighAccuracy: true, timeout: 6000 }
+      );
+    } else {
+      showToast("Geolocation not supported. Defaulting to Thrissur location.", "error");
+      const profile: Profile = {
+        id: `${role.toLowerCase()}-${Date.now()}`,
+        phone: "new",
+        full_name: name.trim(),
+        role,
+        latitude: DEMO_LAT,
+        longitude: DEMO_LNG,
+      };
+      setFetchingLocation(false);
+      showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
+      onRegister(profile);
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
-      <div
-        className="bg-white flex items-center px-4 pt-12 pb-4"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
-        <button onClick={() => navigate("login")} className="w-10 h-10 flex items-center justify-center">
+      <div className="bg-transparent flex items-center px-4 pt-6 pb-2">
+        <button onClick={() => navigate("login")} className="w-10 h-10 flex items-center justify-center" disabled={fetchingLocation}>
           <ArrowLeft size={20} color="#2a2a1a" />
         </button>
-        <span className="flex-1 text-center text-lg font-bold text-[#2d5a27]">kavala.</span>
+        <div className="flex-1 flex items-center justify-center gap-2">
+          <img
+            src={logo}
+            alt="kavala logo"
+            className="w-8 h-8 rounded-lg object-cover border border-[#e0d8c8]"
+          />
+          <span className="text-2xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
+        </div>
         <div className="w-10" />
       </div>
 
-      <div className="flex-1 px-6 py-8 overflow-y-auto space-y-6">
+      <div className="flex-1 px-5 py-4 overflow-y-auto space-y-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#2a2a1a]">Join kavala</h1>
-          <p className="text-[#5a5a4a] text-sm mt-1">Tell us about yourself</p>
+          <h1 className="text-xl font-bold text-[#2a2a1a]">Join kavala</h1>
+          <p className="text-[#5a5a4a] text-xs mt-0.5">Tell us about yourself</p>
         </div>
 
         <div>
-          <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">
+          <label className="text-[#2a2a1a] text-xs font-semibold block mb-1.5">
             Full name
           </label>
           <input
@@ -607,29 +672,31 @@ function RegisterScreen({
             placeholder="Your name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full h-12 bg-white rounded-xl px-4 text-[#2a2a1a] text-base outline-none focus:border-[#2d5a27]"
+            disabled={fetchingLocation}
+            className="w-full h-11 bg-white rounded-xl px-4 text-[#2a2a1a] text-sm outline-none focus:border-[#2d5a27]"
             style={{ border: "0.5px solid #e0d8c8" }}
           />
         </div>
 
         <div>
-          <label className="text-[#2a2a1a] text-sm font-semibold block mb-3">
+          <label className="text-[#2a2a1a] text-xs font-semibold block mb-2">
             I am joining as
           </label>
-          <div className="space-y-3">
+          <div className="space-y-2">
             {roles.map(({ key, emoji, title, desc }) => (
               <button
                 key={key}
                 onClick={() => setRole(key)}
-                className="w-full flex items-start gap-4 p-4 bg-white rounded-2xl text-left transition-all"
+                disabled={fetchingLocation}
+                className="w-full flex items-start gap-3 p-3 bg-white rounded-2xl text-left transition-all"
                 style={{
                   border: role === key ? "2px solid #2d5a27" : "0.5px solid #e0d8c8",
                 }}
               >
-                <span className="text-2xl mt-0.5 flex-shrink-0">{emoji}</span>
+                <span className="text-xl mt-0.5 flex-shrink-0">{emoji}</span>
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-[#2a2a1a]">{title}</div>
-                  <div className="text-[#5a5a4a] text-sm mt-0.5">{desc}</div>
+                  <div className="font-semibold text-sm text-[#2a2a1a]">{title}</div>
+                  <div className="text-[#5a5a4a] text-xs mt-0.5 leading-tight">{desc}</div>
                 </div>
                 {role === key && (
                   <div className="w-5 h-5 bg-[#2d5a27] rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -643,9 +710,10 @@ function RegisterScreen({
 
         <button
           onClick={handleSubmit}
-          className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base"
+          disabled={fetchingLocation}
+          className="w-full h-12 bg-[#2d5a27] text-white font-bold rounded-full text-sm mt-2 disabled:opacity-60"
         >
-          Join kavala
+          {fetchingLocation ? "Getting Location…" : "Join kavala"}
         </button>
       </div>
     </div>
@@ -1866,23 +1934,12 @@ interface ToastItem {
 export default function App() {
   const [screen, setScreen] = useState<Screen>("login");
   const [user, setUser] = useState<Profile | null>(null);
-  const [products, setProducts] = useState<Product[]>(INIT_PRODUCTS);
-  const [orders, setOrders] = useState<Order[]>(INIT_ORDERS);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [lang, setLang] = useState<"en" | "ml">("en");
   const [clearModal, setClearModal] = useState<Product | null>(null);
-
-  // Persist cart
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("kavala-cart");
-      if (saved) setCart(JSON.parse(saved));
-    } catch {}
-  }, []);
-  useEffect(() => {
-    localStorage.setItem("kavala-cart", JSON.stringify(cart));
-  }, [cart]);
 
   const showToast = useCallback(
     (message: string, type: "success" | "error" = "success") => {
@@ -1895,21 +1952,131 @@ export default function App() {
 
   const navigate = useCallback((s: Screen) => setScreen(s), []);
 
+  // Listen for auth state changes and sync user profile
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        try {
+          const profileDoc = await getDoc(doc(db, "profiles", firebaseUser.uid));
+          if (profileDoc.exists()) {
+            const profile = profileDoc.data() as Profile;
+            setUser(profile);
+            if (profile.role === "BUYER") setScreen("buyer-home");
+            else if (profile.role === "SELLER") setScreen("seller-dashboard");
+            else if (profile.role === "VOLUNTEER") setScreen("volunteer-dashboard");
+          } else {
+            // User exists but has no profile document yet, route to registration
+            setUser({
+              id: firebaseUser.uid,
+              phone: firebaseUser.phoneNumber || "",
+              full_name: "",
+              role: "BUYER", // default temporary role
+              latitude: DEMO_LAT,
+              longitude: DEMO_LNG,
+            });
+            setScreen("register");
+          }
+        } catch (err) {
+          console.error("Error loading user profile:", err);
+          showToast("Error loading user profile", "error");
+        }
+      } else {
+        setUser(null);
+        setScreen("login");
+      }
+    });
+    return () => unsubscribe();
+  }, [showToast]);
+
+  // Sync products in real-time
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "products"), async (snapshot) => {
+      const list: Product[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as Product);
+      });
+
+      // Auto-seed default products if database is empty
+      if (list.length === 0) {
+        try {
+          for (const p of INIT_PRODUCTS) {
+            await addDoc(collection(db, "products"), p);
+          }
+        } catch (err) {
+          console.error("Error auto-seeding products:", err);
+        }
+      } else {
+        setProducts(list);
+      }
+    }, (err) => {
+      console.error("Error syncing products:", err);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Sync orders in real-time
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "orders"), (snapshot) => {
+      const list: Order[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as Order);
+      });
+      // Sort orders by created_at desc
+      list.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      setOrders(list);
+    }, (err) => {
+      console.error("Error syncing orders:", err);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Persist cart
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("kavala-cart");
+      if (saved) setCart(JSON.parse(saved));
+    } catch {}
+  }, []);
+  useEffect(() => {
+    localStorage.setItem("kavala-cart", JSON.stringify(cart));
+  }, [cart]);
+
   const handleLogin = useCallback(
-    (profile: Profile) => {
-      setUser(profile);
-      if (profile.role === "BUYER") navigate("buyer-home");
-      else if (profile.role === "SELLER") navigate("seller-dashboard");
-      else navigate("volunteer-dashboard");
+    async (profile: Profile) => {
+      const fUser = auth.currentUser;
+      if (!fUser) {
+        showToast("No active session found", "error");
+        return;
+      }
+      const completeProfile: Profile = {
+        ...profile,
+        id: fUser.uid,
+        phone: fUser.phoneNumber || profile.phone,
+      };
+      try {
+        await setDoc(doc(db, "profiles", fUser.uid), completeProfile);
+        setUser(completeProfile);
+        showToast(`Welcome to kavala, ${completeProfile.full_name.split(" ")[0]}!`, "success");
+        if (completeProfile.role === "BUYER") navigate("buyer-home");
+        else if (completeProfile.role === "SELLER") navigate("seller-dashboard");
+        else navigate("volunteer-dashboard");
+      } catch (err: any) {
+        console.error("Error creating profile:", err);
+        showToast("Failed to create profile: " + err.message, "error");
+      }
     },
-    [navigate]
+    [navigate, showToast]
   );
 
-  const handleLogout = useCallback(() => {
-    setUser(null);
-    setCart([]);
-    navigate("login");
-  }, [navigate]);
+  const handleLogout = useCallback(async () => {
+    try {
+      await signOut(auth);
+      setCart([]);
+      showToast("Logged out successfully", "success");
+    } catch (err: any) {
+      showToast("Logout failed: " + err.message, "error");
+    }
+  }, [showToast]);
 
   const addToCart = useCallback(
     (product: Product) => {
@@ -1954,7 +2121,7 @@ export default function App() {
   }, []);
 
   const handlePlaceOrder = useCallback(
-    (address: string) => {
+    async (address: string) => {
       if (!user || cart.length === 0) return;
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const id = `ORD-${otp}`;
@@ -1975,10 +2142,14 @@ export default function App() {
           unit_price: i.unitPrice,
         })),
       };
-      setOrders((prev) => [order, ...prev]);
-      setCart([]);
-      showToast(`Order ${id} placed!`);
-      navigate("profile");
+      try {
+        await setDoc(doc(db, "orders", id), order);
+        setCart([]);
+        showToast(`Order ${id} placed!`);
+        navigate("profile");
+      } catch (err: any) {
+        showToast("Failed to place order: " + err.message, "error");
+      }
     },
     [user, cart, showToast, navigate]
   );
@@ -2046,19 +2217,39 @@ export default function App() {
           {...sharedProps}
           products={products.filter((p) => p.seller_id === user?.id)}
           orders={orders.filter((o) => o.seller_id === user?.id)}
-          onToggleStock={(id) =>
-            setProducts((prev) =>
-              prev.map((p) =>
-                p.id === id ? { ...p, is_in_stock: !p.is_in_stock } : p
-              )
-            )
-          }
-          onAddProduct={(p) => setProducts((prev) => [...prev, p])}
-          onUpdateOrderStatus={(id, s) =>
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: s } : o))
-            )
-          }
+          onToggleStock={async (id) => {
+            try {
+              const product = products.find((p) => p.id === id);
+              if (product) {
+                await updateDoc(doc(db, "products", id), {
+                  is_in_stock: !product.is_in_stock
+                });
+                showToast("Stock status updated!", "success");
+              }
+            } catch (err: any) {
+              showToast("Failed to update stock: " + err.message, "error");
+            }
+          }}
+          onAddProduct={async (p) => {
+            try {
+              await addDoc(collection(db, "products"), {
+                ...p,
+                seller_id: user?.id,
+                seller_name: user?.full_name || "Seller",
+              });
+              showToast("Product added successfully!", "success");
+            } catch (err: any) {
+              showToast("Failed to add product: " + err.message, "error");
+            }
+          }}
+          onUpdateOrderStatus={async (id, s) => {
+            try {
+              await updateDoc(doc(db, "orders", id), { status: s });
+              showToast(`Order status updated to ${s}!`, "success");
+            } catch (err: any) {
+              showToast("Failed to update order status: " + err.message, "error");
+            }
+          }}
           onLogout={handleLogout}
         />
       )}
@@ -2066,18 +2257,26 @@ export default function App() {
         <VolunteerDashboard
           {...sharedProps}
           readyOrders={orders.filter((o) => o.status === "READY")}
-          onAccept={(id) =>
-            setOrders((prev) =>
-              prev.map((o) =>
-                o.id === id ? { ...o, status: "OUT_FOR_DELIVERY", volunteer_id: user?.id } : o
-              )
-            )
-          }
-          onComplete={(id) =>
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: "COMPLETED" } : o))
-            )
-          }
+          onAccept={async (id) => {
+            try {
+              await updateDoc(doc(db, "orders", id), {
+                status: "OUT_FOR_DELIVERY",
+                volunteer_id: user?.id,
+                volunteer_name: user?.full_name || "Volunteer"
+              });
+              showToast("Delivery accepted!", "success");
+            } catch (err: any) {
+              showToast("Failed to accept delivery: " + err.message, "error");
+            }
+          }}
+          onComplete={async (id) => {
+            try {
+              await updateDoc(doc(db, "orders", id), { status: "COMPLETED" });
+              showToast("Order delivery completed!", "success");
+            } catch (err: any) {
+              showToast("Failed to complete delivery: " + err.message, "error");
+            }
+          }}
           onLogout={handleLogout}
         />
       )}
@@ -2123,4 +2322,10 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+declare global {
+  interface Window {
+    recaptchaVerifier: any;
+  }
 }
