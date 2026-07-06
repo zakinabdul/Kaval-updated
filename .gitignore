@@ -38,3 +38,4 @@ Thumbs.db
 
 # Gemini agent files
 .gemini/
+.agent/
