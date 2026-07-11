@@ -520,29 +520,6 @@ function LoginScreen({
           <div className="text-5xl font-black text-[#2d5a27] mb-2 tracking-tight">kavala.</div>
           <div className="text-[#5a5a4a] text-sm font-medium">Your neighbourhood marketplace</div>
 
-          {/* Role visual icons */}
-          <div className="flex items-center justify-center gap-6 mt-6 bg-white/50 backdrop-blur-md py-3 px-6 rounded-2xl border border-[#e0d8c8]/50 shadow-sm">
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-green-50 text-[#2d5a27] flex items-center justify-center border border-green-100 shadow-sm">
-                <ShoppingBag size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Buy</span>
-            </div>
-            <div className="w-px h-6 bg-[#e0d8c8]/60" />
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center border border-amber-100 shadow-sm">
-                <Home size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Sell</span>
-            </div>
-            <div className="w-px h-6 bg-[#e0d8c8]/60" />
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center border border-blue-100 shadow-sm">
-                <Truck size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Deliver</span>
-            </div>
-          </div>
         </div>
 
         {/* Input & Form Container */}
@@ -1748,6 +1725,15 @@ function SellerOrderCard({
   );
 }
 
+const uploadProductImage = async (productId: string, file: File): Promise<string> => {
+  // Compress product image to a lighter size (max 800px width/height, 80% quality)
+  const compressedBlob = await compressImage(file, 800, 800, 0.8);
+  const storageRef = ref(storage, `product_images/${productId}/${Date.now()}.jpg`);
+  const snapshot = await uploadBytes(storageRef, compressedBlob);
+  const downloadUrl = await getDownloadURL(snapshot.ref);
+  return downloadUrl;
+};
+
 function AddProductSheet({
   user,
   onClose,
@@ -1765,34 +1751,57 @@ function AddProductSheet({
   const [desc, setDesc] = useState("");
   const [inStock, setInStock] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [imgFile, setImgFile] = useState<File | null>(null);
+  const [imgPreview, setImgPreview] = useState<string | null>(null);
 
   const cats: ProductCategory[] = [
     "FARM_FRESH", "PALAHARANGAL", "LOCAL_KADA", "HANDCRAFTED",
   ];
 
-  const handleSave = () => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setImgFile(file);
+      setImgPreview(URL.createObjectURL(file));
+    }
+  };
+
+  const handleSave = async () => {
     if (!name.trim()) { showToast("Enter product name", "error"); return; }
     if (!price || isNaN(Number(price)) || Number(price) <= 0) {
       showToast("Enter valid price", "error");
       return;
     }
     setSaving(true);
-    setTimeout(() => {
+    try {
+      const prodId = `p-${Date.now()}`;
+      let imageUrl = "";
+      
+      if (imgFile) {
+        showToast("Uploading product image...", "success");
+        imageUrl = await uploadProductImage(prodId, imgFile);
+      }
+      
       const p: Product = {
-        id: `p-${Date.now()}`,
+        id: prodId,
         seller_id: user?.id ?? "seller-1",
         seller_name: user?.full_name ?? "Seller",
         name: name.trim(),
         description: desc.trim() || undefined,
         price: Number(price),
         category: cat,
+        image_url: imageUrl || undefined,
         is_in_stock: inStock,
         latitude: user?.latitude ?? DEMO_LAT,
         longitude: user?.longitude ?? DEMO_LNG,
       };
-      setSaving(false);
       onAdd(p);
-    }, 600);
+    } catch (err: any) {
+      console.error("Error saving product:", err);
+      showToast("Failed to upload image: " + err.message, "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1818,13 +1827,35 @@ function AddProductSheet({
         </div>
 
         <div className="px-6 pt-5 pb-10 space-y-5">
-          {/* Image placeholder */}
-          <div
-            className="w-full h-32 bg-[#f5f0e8] rounded-2xl flex flex-col items-center justify-center gap-2"
-            style={{ border: "1.5px dashed #e0d8c8" }}
-          >
-            <Camera size={22} color="#5a5a4a" />
-            <span className="text-[#5a5a4a] text-sm">Add photo</span>
+          {/* Image Upload Area */}
+          <div className="space-y-1.5">
+            <label className="text-[#2a2a1a] text-xs font-semibold block">Product Photo</label>
+            <label
+              htmlFor="product-photo-upload"
+              className="relative w-full h-32 bg-[#f5f0e8] rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer border-dashed border-2 border-[#e0d8c8] hover:border-[#2d5a27] transition-all overflow-hidden text-center"
+            >
+              <input
+                type="file"
+                id="product-photo-upload"
+                accept="image/*"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              {imgPreview ? (
+                <div className="absolute inset-0 w-full h-full bg-white">
+                  <img src={imgPreview} alt="Product Preview" className="w-full h-full object-cover" />
+                  <div className="absolute inset-0 bg-black/40 hover:opacity-100 opacity-0 flex items-center justify-center text-white text-xs font-bold transition-opacity">
+                    Change Photo
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Camera size={22} className="text-[#5a5a4a]" />
+                  <span className="text-[#5a5a4a] text-xs font-semibold">Upload Photo</span>
+                  <span className="text-[10px] text-[#8a8575]">PNG, JPG up to 5MB</span>
+                </>
+              )}
+            </label>
           </div>
 
           <div>
