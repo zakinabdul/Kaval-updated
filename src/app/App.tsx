@@ -520,29 +520,6 @@ function LoginScreen({
           <div className="text-5xl font-black text-[#2d5a27] mb-2 tracking-tight">kavala.</div>
           <div className="text-[#5a5a4a] text-sm font-medium">Your neighbourhood marketplace</div>
 
-          {/* Role visual icons */}
-          <div className="flex items-center justify-center gap-6 mt-6 bg-white/50 backdrop-blur-md py-3 px-6 rounded-2xl border border-[#e0d8c8]/50 shadow-sm">
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-green-50 text-[#2d5a27] flex items-center justify-center border border-green-100 shadow-sm">
-                <ShoppingBag size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Buy</span>
-            </div>
-            <div className="w-px h-6 bg-[#e0d8c8]/60" />
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center border border-amber-100 shadow-sm">
-                <Home size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Sell</span>
-            </div>
-            <div className="w-px h-6 bg-[#e0d8c8]/60" />
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center border border-blue-100 shadow-sm">
-                <Truck size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Deliver</span>
-            </div>
-          </div>
         </div>
 
         {/* Input & Form Container */}
