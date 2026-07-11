@@ -5,7 +5,7 @@ import {
   Clock, FileText, CheckCircle2, AlertTriangle, ShieldCheck, LogOut,
 } from "lucide-react";
 import logo from "../assets/logo.jpg";
-import { auth, db, storage } from "../firebase";
+import { auth, db } from "../firebase";
 import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
@@ -25,7 +25,7 @@ import {
   where,
   getDocs
 } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+// Firebase Storage removed — images are now uploaded via Cloudinary
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1724,14 +1724,83 @@ function SellerOrderCard({
     </div>
   );
 }
+// ─── Image Compression Helper ─────────────────────────────────────────────────
+/** Compress an image File to a Blob using a canvas, capping dimensions and quality. */
+const compressImage = (file: File, maxW = 1200, maxH = 1200, quality = 0.8): Promise<Blob> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.src = event.target?.result as string;
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > maxW) { height = Math.round((height * maxW) / width); width = maxW; }
+        } else {
+          if (height > maxH) { width = Math.round((width * maxH) / height); height = maxH; }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => { if (blob) resolve(blob); else reject(new Error("Canvas toBlob failed")); },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.onerror = (err) => reject(err);
+    };
+    reader.onerror = (err) => reject(err);
+  });
+};
+
+// ─── Cloudinary Upload Helpers ────────────────────────────────────────────────
+const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+
+/** Upload a pre-compressed Blob to Cloudinary via unsigned preset.
+ *  Retries up to `retries` times with exponential backoff. */
+const uploadToCloudinaryWithRetry = async (
+  blob: Blob,
+  folder: string,
+  retries = 3,
+  delay = 1000
+): Promise<string> => {
+  const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+  for (let i = 0; i < retries; i++) {
+    try {
+      const formData = new FormData();
+      formData.append("file", blob, `upload_${Date.now()}.jpg`);
+      formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+      formData.append("folder", folder);
+      const res = await fetch(url, { method: "POST", body: formData });
+      if (!res.ok) throw new Error(`Cloudinary responded with status ${res.status}`);
+      const data = await res.json();
+      return data.secure_url as string;
+    } catch (err) {
+      if (i === retries - 1) throw err;
+      console.warn(`Cloudinary upload attempt ${i + 1} failed. Retrying in ${delay}ms…`, err);
+      await new Promise((res) => setTimeout(res, delay));
+      delay *= 2;
+    }
+  }
+  throw new Error("Cloudinary upload failed after maximum retries");
+};
 
 const uploadProductImage = async (productId: string, file: File): Promise<string> => {
   // Compress product image to a lighter size (max 800px width/height, 80% quality)
   const compressedBlob = await compressImage(file, 800, 800, 0.8);
-  const storageRef = ref(storage, `product_images/${productId}/${Date.now()}.jpg`);
-  const snapshot = await uploadBytes(storageRef, compressedBlob);
-  const downloadUrl = await getDownloadURL(snapshot.ref);
-  return downloadUrl;
+  return uploadToCloudinaryWithRetry(compressedBlob, `kavala/product_images/${productId}`);
+};
+
+/** Compress + upload a volunteer document file to Cloudinary. */
+const uploadDocument = async (userId: string, fieldName: string, file: File): Promise<string> => {
+  const compressedBlob = await compressImage(file, 1200, 1200, 0.8);
+  return uploadToCloudinaryWithRetry(compressedBlob, `kavala/volunteer_docs/${userId}/${fieldName}`);
 };
 
 function AddProductSheet({
@@ -2218,83 +2287,6 @@ function VolunteerDashboard({
     </div>
   );
 }
-
-// Helper to compress an uploaded image and convert it to a Blob for storage upload
-const compressImage = (file: File, maxW = 1200, maxH = 1200, quality = 0.8): Promise<Blob> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      const img = new Image();
-      img.src = event.target?.result as string;
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > maxW) {
-            height = Math.round((height * maxW) / width);
-            width = maxW;
-          }
-        } else {
-          if (height > maxH) {
-            width = Math.round((width * maxH) / height);
-            height = maxH;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        ctx?.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              resolve(blob);
-            } else {
-              reject(new Error("Canvas conversion to blob failed"));
-            }
-          },
-          "image/jpeg",
-          quality
-        );
-      };
-      img.onerror = (err) => reject(err);
-    };
-    reader.onerror = (err) => reject(err);
-  });
-};
-
-const uploadDocumentWithRetry = async (
-  userId: string,
-  fieldName: string,
-  compressedBlob: Blob,
-  retries = 3,
-  delay = 1000
-): Promise<string> => {
-  const storageRef = ref(storage, `volunteer_docs/${userId}/${fieldName}_${Date.now()}.jpg`);
-  for (let i = 0; i < retries; i++) {
-    try {
-      const snapshot = await uploadBytes(storageRef, compressedBlob);
-      const downloadUrl = await getDownloadURL(snapshot.ref);
-      return downloadUrl;
-    } catch (err) {
-      if (i === retries - 1) throw err;
-      console.warn(`Upload attempt ${i + 1} failed. Retrying in ${delay}ms...`, err);
-      await new Promise((res) => setTimeout(res, delay));
-      delay *= 2; // exponential backoff
-    }
-  }
-  throw new Error("Upload failed after maximum retries");
-};
-
-const uploadDocument = async (userId: string, fieldName: string, file: File): Promise<string> => {
-  // Compress image on the client side before triggering the upload
-  const compressedBlob = await compressImage(file, 1200, 1200, 0.8);
-  // Upload to Firebase Storage with automatic retry logic
-  return uploadDocumentWithRetry(userId, fieldName, compressedBlob);
-};
 
 // ─── Volunteer Registration Form ──────────────────────────────────────────────
 function VolunteerRegistrationForm({
