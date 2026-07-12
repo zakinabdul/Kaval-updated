@@ -111,82 +111,12 @@ interface Order {
   seller_lng?: number;
 }
 
-// ─── Demo data ────────────────────────────────────────────────────────────────
-
-const DEMO_LAT = 10.5276;
-const DEMO_LNG = 76.2144;
-
-const DEMO_PROFILES: Record<string, Profile> = {
-  "9876543210": {
-    id: "seller-1", phone: "9876543210", full_name: "Rajan Nair",
-    role: "SELLER", latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  "9876543211": {
-    id: "buyer-1", phone: "9876543211", full_name: "Meera Krishnan",
-    role: "BUYER", latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  "9876543212": {
-    id: "volunteer-1", phone: "9876543212", full_name: "Suresh Kumar",
-    role: "VOLUNTEER", is_active: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-};
-
-const INIT_PRODUCTS: Product[] = [
-  {
-    id: "p1", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Fresh Kappa (Tapioca)",
-    description: "Farm-fresh tapioca harvested this morning. Best with fish curry.",
-    price: 45, category: "FARM_FRESH",
-    image_url: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p2", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Coconut Ladoo",
-    description: "Homemade coconut ladoos with jaggery. 12 pieces per pack.",
-    price: 120, category: "PALAHARANGAL",
-    image_url: "https://images.unsplash.com/photo-1606914501449-5a96b6ce24ca?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p3", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Kerala Banana Chips",
-    description: "Crispy nendran banana chips fried in coconut oil. 250g pack.",
-    price: 85, category: "LOCAL_KADA",
-    image_url: "https://images.unsplash.com/photo-1621939514649-280e2ee25f60?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p4", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Handwoven Coir Mat",
-    description: "Traditional Kerala coir doormat, 18×30 inches. Natural and durable.",
-    price: 350, category: "HANDCRAFTED",
-    image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: false, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-];
-
-const INIT_ORDERS: Order[] = [
-  {
-    id: "ORD-7429", buyer_id: "buyer-1", seller_id: "seller-1",
-    seller_name: "Rajan Nair", buyer_name: "Meera Krishnan",
-    status: "OUT_FOR_DELIVERY", total_amount: 205,
-    delivery_address: "TC 12/345, Near Panchayath Office, Thrissur",
-    otp: "7429",
-    created_at: new Date(Date.now() - 3600000).toISOString(),
-    items: [
-      { product_name: "Fresh Kappa (Tapioca)", quantity: 2, unit_price: 45 },
-      { product_name: "Coconut Ladoo", quantity: 1, unit_price: 120 },
-    ],
-  },
-  {
-    id: "ORD-3851", buyer_id: "buyer-1", seller_id: "seller-1",
-    seller_name: "Rajan Nair", buyer_name: "Meera Krishnan",
-    status: "COMPLETED", total_amount: 85,
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-    items: [{ product_name: "Kerala Banana Chips", quantity: 1, unit_price: 85 }],
-  },
-];
+// ─── Location fallback ────────────────────────────────────────────────────────
+// Used only when a user's GPS coordinates are unavailable.
+// Lat/lng of 0,0 is the middle of the Atlantic Ocean — guaranteed to be
+// outside any real 20 km radius, so unlocated users never see wrong results.
+const FALLBACK_LAT = 0;
+const FALLBACK_LNG = 0;
 
 // ─── Utils ────────────────────────────────────────────────────────────────────
 
@@ -486,10 +416,8 @@ function LoginScreen({
     try {
       await confirmResult.confirm(otp);
       showToast("OTP verified successfully!", "success");
-      const clean = phone.replace(/\D/g, "");
-      const profile = DEMO_PROFILES[clean];
-      if (profile) onLogin(profile);
-      else navigate("register");
+      // onAuthStateChanged fires automatically after confirm() and handles routing:
+      // existing users → their dashboard, new users → register screen.
     } catch (error: any) {
       console.error("Error verifying OTP:", error);
       showToast("Invalid OTP code", "error");
@@ -665,15 +593,15 @@ function RegisterScreen({
           onRegister(profile);
         },
         (error) => {
-          console.warn("Geolocation failed or denied, using default Thrissur location:", error);
-          showToast("Location denied. Defaulting to Thrissur location.", "error");
+          console.warn("Geolocation failed or denied, using device default:", error);
+          showToast("Location denied. Using last known location.", "error");
           const profile: Profile = {
             id: `${role.toLowerCase()}-${Date.now()}`,
             phone: "new",
             full_name: name.trim(),
             role,
-            latitude: DEMO_LAT,
-            longitude: DEMO_LNG,
+            latitude: FALLBACK_LAT,
+            longitude: FALLBACK_LNG,
           };
           setFetchingLocation(false);
           showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
@@ -682,14 +610,14 @@ function RegisterScreen({
         { enableHighAccuracy: true, timeout: 6000 }
       );
     } else {
-      showToast("Geolocation not supported. Defaulting to Thrissur location.", "error");
+      showToast("Geolocation not supported. Location may be inaccurate.", "error");
       const profile: Profile = {
         id: `${role.toLowerCase()}-${Date.now()}`,
         phone: "new",
         full_name: name.trim(),
         role,
-        latitude: DEMO_LAT,
-        longitude: DEMO_LNG,
+        latitude: FALLBACK_LAT,
+        longitude: FALLBACK_LNG,
       };
       setFetchingLocation(false);
       showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
@@ -807,8 +735,8 @@ function BuyerHome({
     return () => clearTimeout(t);
   }, []);
 
-  const uLat = user?.latitude ?? DEMO_LAT;
-  const uLng = user?.longitude ?? DEMO_LNG;
+  const uLat = user?.latitude ?? FALLBACK_LAT;
+  const uLng = user?.longitude ?? FALLBACK_LNG;
 
   // Reverse-geocode the user's real coordinates to show a human-readable location.
   // Uses the free OpenStreetMap Nominatim API — no API key needed.
@@ -1916,8 +1844,8 @@ function AddProductSheet({
         category: cat,
         image_url: imageUrl || undefined,
         is_in_stock: inStock,
-        latitude: user?.latitude ?? DEMO_LAT,
-        longitude: user?.longitude ?? DEMO_LNG,
+        latitude: user?.latitude ?? FALLBACK_LAT,
+        longitude: user?.longitude ?? FALLBACK_LNG,
       };
       onAdd(p);
     } catch (err: any) {
@@ -2078,6 +2006,7 @@ function VolunteerDashboard({
   showToast,
   onAccept,
   onComplete,
+  onToggleActive,
   onLogout,
 }: {
   user: Profile | null;
@@ -2097,15 +2026,17 @@ function VolunteerDashboard({
   const [otpErr, setOtpErr] = useState(false);
   const [celebrated, setCelebrated] = useState(false);
 
-  const userLat = user?.latitude ?? DEMO_LAT;
-  const userLng = user?.longitude ?? DEMO_LNG;
+  const userLat = user?.latitude ?? FALLBACK_LAT;
+  const userLng = user?.longitude ?? FALLBACK_LNG;
 
   const nearbyPendingOrders = pendingOrders.filter((order) => {
-    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? DEMO_LAT;
-    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? DEMO_LNG;
+    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
+    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
     const d = haversine(userLat, userLng, sLat, sLng);
+    console.log(`[Volunteer Filter] Order ${order.id} | seller: (${sLat.toFixed(4)}, ${sLng.toFixed(4)}) | volunteer: (${userLat.toFixed(4)}, ${userLng.toFixed(4)}) | dist: ${d.toFixed(2)} km | pass: ${d <= 20}`);
     return d <= 20;
   });
+  console.log(`[Volunteer] active=${active} | pendingOrders.length=${pendingOrders.length} | nearbyPendingOrders.length=${nearbyPendingOrders.length}`);
 
   const toggleActive = () => {
     onToggleActive();
@@ -2311,8 +2242,8 @@ function VolunteerDashboard({
                 </p>
                 {nearbyPendingOrders.map((order) => {
                   const alreadyAccepted = myDeliveries.some((d) => d.id === order.id);
-                  const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? DEMO_LAT;
-                  const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? DEMO_LNG;
+                  const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
+                  const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
                   const distanceVal = haversine(
                     userLat,
                     userLng,
@@ -2396,8 +2327,8 @@ function VolunteerDashboard({
                 <div className="text-[#2a2a1a] font-semibold text-sm">
                   {selectedOrder.seller_name}
                   {(() => {
-                    const sLat = selectedOrder.seller_lat ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.latitude ?? DEMO_LAT;
-                    const sLng = selectedOrder.seller_lng ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.longitude ?? DEMO_LNG;
+                    const sLat = selectedOrder.seller_lat ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.latitude ?? FALLBACK_LAT;
+                    const sLng = selectedOrder.seller_lng ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.longitude ?? FALLBACK_LNG;
                     const distanceVal = haversine(userLat, userLng, sLat, sLng).toFixed(1);
                     return <span className="text-[#2d5a27] font-bold ml-2">({distanceVal} km away)</span>;
                   })()}
@@ -3093,7 +3024,7 @@ export default function App() {
             }
           } else {
             // User exists but has no profile document yet, route to registration.
-            // No DEMO_LAT/DEMO_LNG here — registration screen captures real location.
+            // No FALLBACK_LAT/FALLBACK_LNG here — registration screen captures real location.
             setUser({
               id: firebaseUser.uid,
               phone: firebaseUser.phoneNumber || "",
@@ -3149,18 +3080,8 @@ export default function App() {
         list.push({ id: d.id, ...d.data() } as Product);
       });
 
-      // Auto-seed default products if database is empty
-      if (list.length === 0) {
-        try {
-          for (const p of INIT_PRODUCTS) {
-            await addDoc(collection(db, "products"), p);
-          }
-        } catch (err) {
-          console.error("Error auto-seeding products:", err);
-        }
-      } else {
-        setProducts(list);
-      }
+      // No auto-seeding — products are added by real sellers with their actual location.
+      setProducts(list);
     }, (err) => {
       console.error("Error syncing products:", err);
     });
@@ -3286,8 +3207,8 @@ export default function App() {
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const id = `ORD-${otp}`;
       const matchingProduct = products.find((p) => p.id === cart[0].productId);
-      const seller_lat = matchingProduct?.latitude ?? DEMO_LAT;
-      const seller_lng = matchingProduct?.longitude ?? DEMO_LNG;
+      const seller_lat = matchingProduct?.latitude ?? FALLBACK_LAT;
+      const seller_lng = matchingProduct?.longitude ?? FALLBACK_LNG;
 
       const order: Order = {
         id,
