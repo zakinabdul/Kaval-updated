@@ -105,6 +105,10 @@ interface Order {
   otp?: string;
   created_at: string;
   items: OrderItem[];
+  volunteer_id?: string;
+  volunteer_name?: string;
+  seller_lat?: number;
+  seller_lng?: number;
 }
 
 // ─── Demo data ────────────────────────────────────────────────────────────────
@@ -796,6 +800,7 @@ function BuyerHome({
 }) {
   const [cat, setCat] = useState<FilterCategory>("ALL");
   const [loading, setLoading] = useState(true);
+  const [locationName, setLocationName] = useState("Locating…");
 
   useEffect(() => {
     const t = setTimeout(() => setLoading(false), 900);
@@ -804,6 +809,36 @@ function BuyerHome({
 
   const uLat = user?.latitude ?? DEMO_LAT;
   const uLng = user?.longitude ?? DEMO_LNG;
+
+  // Reverse-geocode the user's real coordinates to show a human-readable location.
+  // Uses the free OpenStreetMap Nominatim API — no API key needed.
+  useEffect(() => {
+    if (!uLat || !uLng) return;
+    let cancelled = false;
+    fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${uLat}&lon=${uLng}&zoom=10&accept-language=en`,
+      { headers: { "Accept-Language": "en" } }
+    )
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        const addr = data.address || {};
+        const place =
+          addr.village ||
+          addr.suburb ||
+          addr.town ||
+          addr.city ||
+          addr.county ||
+          addr.state_district ||
+          addr.state ||
+          "Unknown location";
+        setLocationName(place);
+      })
+      .catch(() => {
+        if (!cancelled) setLocationName("Location unavailable");
+      });
+    return () => { cancelled = true; };
+  }, [uLat, uLng]);
 
   const visible = products.filter((p) => {
     const d = haversine(uLat, uLng, p.latitude, p.longitude);
@@ -826,7 +861,7 @@ function BuyerHome({
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
               <MapPin size={11} color="#5a5a4a" />
-              <span>Thrissur, Kerala</span>
+              <span>{locationName}</span>
             </div>
             <button
               onClick={() => setLang(lang === "en" ? "ml" : "en")}
@@ -1296,6 +1331,13 @@ function OrderTrackCard({ order }: { order: Order }) {
       <div className="text-[#5a5a4a] text-xs">
         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
       </div>
+      {/* Show volunteer name when out for delivery */}
+      {order.status === "OUT_FOR_DELIVERY" && order.volunteer_name && (
+        <div className="flex items-center gap-1.5 text-xs text-[#1a4a8a] bg-blue-50 rounded-xl px-3 py-1.5" style={{ border: "0.5px solid #bfdbfe" }}>
+          <Truck size={12} />
+          <span className="font-medium">Volunteer: {order.volunteer_name}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
         {showOtp && order.otp && (
@@ -1710,9 +1752,22 @@ function SellerOrderCard({
       <div className="text-[#5a5a4a] text-xs">
         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
       </div>
+      {/* Volunteer info when out for delivery */}
+      {order.status === "OUT_FOR_DELIVERY" && order.volunteer_name && (
+        <div className="flex items-center gap-1.5 text-xs text-[#1a4a8a] bg-blue-50 rounded-xl px-3 py-1.5" style={{ border: "0.5px solid #bfdbfe" }}>
+          <Truck size={12} />
+          <span className="font-medium">{order.volunteer_name} is delivering</span>
+        </div>
+      )}
+      {order.delivery_address && (
+        <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+          <MapPin size={11} />
+          <span>{order.delivery_address}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
-        {order.status === "ACCEPTED" && (
+        {order.status === "PENDING" && (
           <button
             onClick={onMarkReady}
             className="h-10 px-4 bg-purple-600 text-white rounded-full text-xs font-semibold"
@@ -2018,45 +2073,61 @@ function AddProductSheet({
 
 function VolunteerDashboard({
   user,
-  readyOrders,
+  pendingOrders,
+  products,
   showToast,
   onAccept,
   onComplete,
   onLogout,
 }: {
   user: Profile | null;
-  readyOrders: Order[];
+  pendingOrders: Order[];
+  products: Product[];
   showToast: (m: string, t?: "success" | "error") => void;
   onAccept: (id: string) => void;
   onComplete: (id: string) => void;
+  onToggleActive: () => void;
   onLogout: () => void;
 }) {
-  const [active, setActive] = useState(false);
-  const [delivery, setDelivery] = useState<Order | null>(null);
+  const active = user?.is_active ?? false;
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [myDeliveries, setMyDeliveries] = useState<Order[]>([]);
+  const [otpOrder, setOtpOrder] = useState<Order | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [otpErr, setOtpErr] = useState(false);
   const [celebrated, setCelebrated] = useState(false);
 
+  const userLat = user?.latitude ?? DEMO_LAT;
+  const userLng = user?.longitude ?? DEMO_LNG;
+
+  const nearbyPendingOrders = pendingOrders.filter((order) => {
+    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? DEMO_LAT;
+    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? DEMO_LNG;
+    const d = haversine(userLat, userLng, sLat, sLng);
+    return d <= 20;
+  });
+
   const toggleActive = () => {
-    setActive((a) => !a);
+    onToggleActive();
     showToast(!active ? "You are now active! 🟢" : "You are now offline.");
   };
 
   const handleAccept = (order: Order) => {
     onAccept(order.id);
-    setDelivery({ ...order, status: "OUT_FOR_DELIVERY" });
-    showToast("Delivery accepted! Head to seller. 🛵");
+    const accepted = { ...order, status: "OUT_FOR_DELIVERY" as const };
+    setMyDeliveries((prev) => [...prev, accepted]);
+    setSelectedOrder(null);
+    showToast("Delivery accepted! Head to the seller. 🛵", "success");
   };
 
   const handleOtp = (otp: string) => {
-    if (!delivery) return;
-    if (otp === delivery.otp) {
-      onComplete(delivery.id);
+    if (!otpOrder) return;
+    if (otp === otpOrder.otp) {
+      onComplete(otpOrder.id);
+      setMyDeliveries((prev) => prev.filter((d) => d.id !== otpOrder.id));
       setCelebrated(true);
-      setTimeout(() => {
-        setCelebrated(false);
-        setDelivery(null);
-      }, 3500);
+      setOtpOrder(null);
+      setTimeout(() => setCelebrated(false), 3500);
     } else {
       setOtpErr(true);
       setResetKey((k) => k + 1);
@@ -2065,7 +2136,7 @@ function VolunteerDashboard({
     }
   };
 
-  // Celebration screen
+  // ── Celebration screen ────────────────────────────────────────────────────
   if (celebrated) {
     return (
       <div
@@ -2081,57 +2152,42 @@ function VolunteerDashboard({
     );
   }
 
-  // Active delivery view
-  if (delivery) {
+  // ── OTP confirmation screen ───────────────────────────────────────────────
+  if (otpOrder) {
     return (
       <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
-        <div
-          className="bg-white px-4 pt-12 pb-4"
-          style={{ borderBottom: "0.5px solid #e0d8c8" }}
-        >
-          <div className="text-lg font-bold text-[#2a2a1a]">Active Delivery</div>
-          <div className="text-[#5a5a4a] text-sm mt-0.5">{delivery.id}</div>
+        <div className="bg-white px-4 pt-12 pb-4 flex items-center gap-3" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+          <button onClick={() => setOtpOrder(null)} className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#f5f0e8]">
+            <ArrowLeft size={18} color="#2a2a1a" />
+          </button>
+          <div>
+            <div className="text-base font-bold text-[#2a2a1a]">Confirm Delivery</div>
+            <div className="text-[#5a5a4a] text-xs">{otpOrder.id}</div>
+          </div>
         </div>
         <div className="px-4 pt-5 space-y-4">
-          <div
-            className="bg-white rounded-2xl p-4"
-            style={{ border: "0.5px solid #e0d8c8" }}
-          >
-            <div
-              className="text-xs font-bold text-[#1a4a8a] bg-blue-50 rounded-full px-3 py-1 inline-block mb-3"
-              style={{ border: "0.5px solid #bfdbfe" }}
-            >
+          <div className="bg-white rounded-2xl p-4 space-y-2" style={{ border: "0.5px solid #e0d8c8" }}>
+            <div className="text-xs font-bold text-[#1a4a8a] bg-blue-50 rounded-full px-3 py-1 inline-block mb-2" style={{ border: "0.5px solid #bfdbfe" }}>
               OUT FOR DELIVERY
             </div>
-            <div className="font-semibold text-[#2a2a1a] text-sm mb-1">
-              Pick up from: {delivery.seller_name}
+            <div className="font-semibold text-[#2a2a1a] text-sm">Pick up from: {otpOrder.seller_name}</div>
+            <div className="text-[#5a5a4a] text-sm">
+              {otpOrder.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
             </div>
-            <div className="text-[#5a5a4a] text-sm mb-3">
-              {delivery.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
-            </div>
-            {delivery.delivery_address && (
+            {otpOrder.delivery_address && (
               <div className="flex items-start gap-1.5 text-[#5a5a4a] text-sm">
                 <MapPin size={13} className="mt-0.5 flex-shrink-0" />
-                <span>{delivery.delivery_address}</span>
+                <span>{otpOrder.delivery_address}</span>
               </div>
             )}
+            <div className="text-[#2d5a27] font-bold">₹{otpOrder.total_amount}</div>
           </div>
-
-          <div
-            className="bg-white rounded-2xl p-5"
-            style={{ border: "0.5px solid #e0d8c8" }}
-          >
-            <h3 className="text-[#2a2a1a] font-bold text-base mb-1">
-              Confirm Delivery
-            </h3>
-            <p className="text-[#5a5a4a] text-sm mb-5">
-              Ask the buyer for their 4-digit delivery OTP
-            </p>
+          <div className="bg-white rounded-2xl p-5" style={{ border: "0.5px solid #e0d8c8" }}>
+            <h3 className="text-[#2a2a1a] font-bold text-base mb-1">Enter Delivery OTP</h3>
+            <p className="text-[#5a5a4a] text-sm mb-5">Ask the buyer for their 4-digit delivery OTP</p>
             <OtpInput length={4} onComplete={handleOtp} resetKey={resetKey} />
             {otpErr && (
-              <p className="text-center text-[#dc2626] text-sm mt-3">
-                Wrong OTP. Ask the buyer again.
-              </p>
+              <p className="text-center text-[#dc2626] text-sm mt-3">Wrong OTP. Ask the buyer again.</p>
             )}
           </div>
         </div>
@@ -2139,151 +2195,258 @@ function VolunteerDashboard({
     );
   }
 
-  // Main volunteer screen
+  // ── Main volunteer screen ─────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
       {/* Header */}
-      <div
-        className="bg-white px-4 pt-12 pb-4 flex items-center justify-between"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
+      <div className="bg-white px-4 pt-12 pb-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-full bg-[#1a4a8a] flex items-center justify-center flex-shrink-0">
-            <span className="text-white font-bold">
-              {user ? initials(user.full_name) : "?"}
-            </span>
+            <span className="text-white font-bold">{user ? initials(user.full_name) : "?"}</span>
           </div>
           <div>
             <div className="text-[#2a2a1a] font-bold text-base">{user?.full_name}</div>
             <div className="text-[#5a5a4a] text-xs">Delivery Volunteer</div>
           </div>
         </div>
-        <button
-          onClick={onLogout}
-          className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full"
-          style={{ border: "0.5px solid #e0d8c8" }}
-        >
+        <button onClick={onLogout} className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full" style={{ border: "0.5px solid #e0d8c8" }}>
           Sign out
         </button>
       </div>
 
-      <div className="px-4 pt-5 space-y-5">
+      <div className="px-4 pt-5 pb-32 space-y-5">
         {/* Active toggle */}
         <button
           onClick={toggleActive}
           className={`w-full h-14 rounded-full font-bold text-base flex items-center justify-center gap-3 transition-all ${
-            active
-              ? "bg-[#2d5a27] text-white"
-              : "bg-white text-[#5a5a4a]"
+            active ? "bg-[#2d5a27] text-white" : "bg-white text-[#5a5a4a]"
           }`}
-          style={{
-            border: active ? "none" : "0.5px solid #e0d8c8",
-          }}
+          style={{ border: active ? "none" : "0.5px solid #e0d8c8" }}
         >
           <span>{active ? "🟢" : "🔴"}</span>
-          <span>
-            {active ? "Active — Accepting deliveries" : "Offline — Tap to go active"}
-          </span>
+          <span>{active ? "Active — Accepting deliveries" : "Offline — Tap to go active"}</span>
         </button>
 
         {!active ? (
           // Offline state
           <div className="flex flex-col items-center py-10 text-center">
-            {/* Scooter illustration */}
-            <svg
-              viewBox="0 0 220 150"
-              className="w-52 h-auto mb-6"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
+            <svg viewBox="0 0 220 150" className="w-52 h-auto mb-6" fill="none" xmlns="http://www.w3.org/2000/svg">
               <ellipse cx="110" cy="138" rx="80" ry="8" fill="#e0d8c8" />
-              {/* Body */}
               <rect x="70" y="68" width="80" height="42" rx="12" fill="#c47c1a" />
-              {/* Windshield */}
               <rect x="120" y="52" width="28" height="26" rx="6" fill="#e8d5b0" />
-              {/* Handle bars */}
               <rect x="118" y="50" width="8" height="14" rx="3" fill="#5a5a4a" />
               <rect x="138" y="50" width="8" height="10" rx="3" fill="#5a5a4a" />
-              {/* Seat */}
               <rect x="68" y="62" width="50" height="12" rx="6" fill="#2d5a27" />
-              {/* Front fork */}
               <rect x="148" y="78" width="8" height="26" rx="3" fill="#5a5a4a" />
-              {/* Rear strut */}
               <rect x="60" y="82" width="6" height="22" rx="3" fill="#5a5a4a" />
-              {/* Wheels */}
               <circle cx="75" cy="114" r="18" fill="#2a2a1a" />
               <circle cx="75" cy="114" r="10" fill="#5a5a4a" />
               <circle cx="75" cy="114" r="4" fill="#c8c4b8" />
               <circle cx="148" cy="114" r="18" fill="#2a2a1a" />
               <circle cx="148" cy="114" r="10" fill="#5a5a4a" />
               <circle cx="148" cy="114" r="4" fill="#c8c4b8" />
-              {/* Rider silhouette */}
               <circle cx="98" cy="48" r="12" fill="#5a5a4a" />
               <rect x="88" y="58" width="20" height="18" rx="5" fill="#5a5a4a" />
             </svg>
-            <p className="text-[#2a2a1a] font-semibold text-base">
-              {"You're offline"}
-            </p>
-            <p className="text-[#5a5a4a] text-sm mt-1">
-              Go active to see nearby delivery requests
-            </p>
-          </div>
-        ) : readyOrders.length === 0 ? (
-          <div className="text-center py-14">
-            <div className="text-4xl mb-3">🛵</div>
-            <p className="text-[#2a2a1a] font-semibold">No orders nearby</p>
-            <p className="text-[#5a5a4a] text-sm mt-1">
-              {"We'll notify you when there's a pickup"}
-            </p>
+            <p className="text-[#2a2a1a] font-semibold text-base">{"You're offline"}</p>
+            <p className="text-[#5a5a4a] text-sm mt-1">Go active to see nearby delivery requests</p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <p className="text-[#5a5a4a] text-sm font-semibold">
-              {readyOrders.length} order{readyOrders.length !== 1 ? "s" : ""} ready for pickup
-            </p>
-            {readyOrders.map((order) => (
-              <div
-                key={order.id}
-                className="bg-white rounded-2xl p-4 space-y-2"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
-                    <div className="text-[#5a5a4a] text-xs mt-0.5">
-                      From: {order.seller_name}
+          <>
+            {/* ── My Active Deliveries ───────────────────────────────── */}
+            {myDeliveries.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-[#2a2a1a] text-sm font-bold">
+                  My Active Deliveries ({myDeliveries.length})
+                </p>
+                {myDeliveries.map((order) => (
+                  <div
+                    key={order.id}
+                    className="bg-white rounded-2xl p-4 space-y-2"
+                    style={{ border: "1.5px solid #1a4a8a" }}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
+                        <div className="text-[#5a5a4a] text-xs mt-0.5">From: {order.seller_name}</div>
+                      </div>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-[#1a4a8a]" style={{ border: "0.5px solid #bfdbfe" }}>
+                        OUT FOR DELIVERY
+                      </span>
+                    </div>
+                    <div className="text-[#5a5a4a] text-xs">
+                      {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                    </div>
+                    {order.delivery_address && (
+                      <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                        <MapPin size={11} />
+                        <span>{order.delivery_address}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+                      <button
+                        onClick={() => setOtpOrder(order)}
+                        className="h-10 px-5 bg-[#2d5a27] text-white rounded-full text-sm font-semibold cursor-pointer"
+                      >
+                        Confirm Delivery
+                      </button>
                     </div>
                   </div>
-                  <span
-                    className="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-50 text-purple-700"
-                    style={{ border: "0.5px solid #d8b4fe" }}
-                  >
-                    READY FOR PICKUP
-                  </span>
-                </div>
-                <div className="text-[#5a5a4a] text-xs">
-                  {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
-                </div>
-                {order.delivery_address && (
-                  <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
-                    <MapPin size={11} />
-                    <span>{order.delivery_address}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
-                  <button
-                    onClick={() => handleAccept(order)}
-                    className="h-10 px-5 bg-[#1a4a8a] text-white rounded-full text-sm font-semibold cursor-pointer"
-                  >
-                    Accept Delivery
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+
+            {/* ── Pending Orders ─────────────────────────────────────── */}
+            {nearbyPendingOrders.length === 0 ? (
+              <div className="text-center py-14">
+                <div className="text-4xl mb-3">🛵</div>
+                <p className="text-[#2a2a1a] font-semibold">No pending orders nearby</p>
+                <p className="text-[#5a5a4a] text-sm mt-1">{"We'll notify you when there's a pickup"}</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-[#5a5a4a] text-sm font-semibold">
+                  {nearbyPendingOrders.length} pending order{nearbyPendingOrders.length !== 1 ? "s" : ""} available
+                </p>
+                {nearbyPendingOrders.map((order) => {
+                  const alreadyAccepted = myDeliveries.some((d) => d.id === order.id);
+                  const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? DEMO_LAT;
+                  const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? DEMO_LNG;
+                  const distanceVal = haversine(
+                    userLat,
+                    userLng,
+                    sLat,
+                    sLng
+                  ).toFixed(1);
+                  return (
+                    <div
+                      key={order.id}
+                      className="bg-white rounded-2xl p-4 space-y-2"
+                      style={{ border: "0.5px solid #e0d8c8", opacity: alreadyAccepted ? 0.5 : 1 }}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
+                          <div className="text-[#5a5a4a] text-xs mt-0.5">
+                            From: {order.seller_name} <span className="text-[#2d5a27] font-semibold">({distanceVal} km away)</span>
+                          </div>
+                        </div>
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700" style={{ border: "0.5px solid #fde68a" }}>
+                          PENDING
+                        </span>
+                      </div>
+                      <div className="text-[#5a5a4a] text-xs">
+                        {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                      </div>
+                      {order.delivery_address && (
+                        <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                          <MapPin size={11} />
+                          <span>{order.delivery_address}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+                        {!alreadyAccepted && (
+                          <button
+                            onClick={() => setSelectedOrder(order)}
+                            className="h-10 px-5 bg-[#f5f0e8] text-[#2a2a1a] rounded-full text-sm font-semibold cursor-pointer"
+                            style={{ border: "0.5px solid #e0d8c8" }}
+                          >
+                            View Details
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
+
+      {/* ── Order Detail Sheet ─────────────────────────────────────────────── */}
+      {selectedOrder && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-end" onClick={() => setSelectedOrder(null)}>
+          <div className="bg-white w-full rounded-t-3xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 bg-white pt-4 pb-3 px-5" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+              <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-3" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-[#2a2a1a] font-bold text-base">Order Details</h3>
+                <button onClick={() => setSelectedOrder(null)}>
+                  <X size={20} color="#5a5a4a" />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-5 pt-4 pb-8 space-y-4">
+              {/* Order meta */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[#2a2a1a] font-bold text-sm">{selectedOrder.id}</div>
+                  <div className="text-[#5a5a4a] text-xs mt-0.5">{timeAgo(selectedOrder.created_at)}</div>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700" style={{ border: "0.5px solid #fde68a" }}>PENDING</span>
+              </div>
+
+              {/* Seller */}
+              <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Pick up from</div>
+                <div className="text-[#2a2a1a] font-semibold text-sm">
+                  {selectedOrder.seller_name}
+                  {(() => {
+                    const sLat = selectedOrder.seller_lat ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.latitude ?? DEMO_LAT;
+                    const sLng = selectedOrder.seller_lng ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.longitude ?? DEMO_LNG;
+                    const distanceVal = haversine(userLat, userLng, sLat, sLng).toFixed(1);
+                    return <span className="text-[#2d5a27] font-bold ml-2">({distanceVal} km away)</span>;
+                  })()}
+                </div>
+              </div>
+
+              {/* Items */}
+              <div className="bg-[#f5f0e8] rounded-xl p-3 space-y-2" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider">Items</div>
+                {selectedOrder.items.map((item, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-sm">
+                    <span className="text-[#2a2a1a]">{item.product_name} <span className="text-[#5a5a4a]">×{item.quantity}</span></span>
+                    <span className="text-[#2d5a27] font-semibold">₹{item.unit_price * item.quantity}</span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between pt-1 border-t border-[#e0d8c8]">
+                  <span className="text-[#2a2a1a] font-bold text-sm">Total</span>
+                  <span className="text-[#2d5a27] font-bold">₹{selectedOrder.total_amount}</span>
+                </div>
+              </div>
+
+              {/* Delivery address */}
+              {selectedOrder.delivery_address && (
+                <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                  <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Deliver to</div>
+                  <div className="flex items-start gap-2 text-sm text-[#2a2a1a]">
+                    <MapPin size={14} className="mt-0.5 flex-shrink-0 text-[#2d5a27]" />
+                    <span>{selectedOrder.delivery_address}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Buyer */}
+              <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Buyer</div>
+                <div className="text-[#2a2a1a] font-semibold text-sm">{selectedOrder.buyer_name}</div>
+              </div>
+
+              {/* Accept button */}
+              <button
+                onClick={() => handleAccept(selectedOrder)}
+                className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base active:scale-[0.98] transition-transform"
+              >
+                Accept This Delivery 🛵
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2902,15 +3065,40 @@ export default function App() {
               else if (profile.status === "pending") setScreen("volunteer-review");
               else setScreen("volunteer-registration");
             }
+
+            // ── Silently refresh real device location in background ──────────
+            // This overwrites any stale/demo coordinates saved in Firestore.
+            if (navigator.geolocation) {
+              navigator.geolocation.getCurrentPosition(
+                async (pos) => {
+                  const { latitude, longitude } = pos.coords;
+                  try {
+                    await updateDoc(doc(db, "profiles", firebaseUser.uid), {
+                      latitude,
+                      longitude,
+                    });
+                    // onSnapshot listener will automatically push the updated
+                    // coordinates into the user state — no manual setUser needed.
+                    console.log(`[Location] Updated to (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
+                  } catch (geoErr) {
+                    console.warn("[Location] Could not save updated location:", geoErr);
+                  }
+                },
+                (geoErr) => {
+                  // Silent failure — keep whatever is already in Firestore.
+                  console.warn("[Location] Could not refresh location:", geoErr.message);
+                },
+                { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+              );
+            }
           } else {
-            // User exists but has no profile document yet, route to registration
+            // User exists but has no profile document yet, route to registration.
+            // No DEMO_LAT/DEMO_LNG here — registration screen captures real location.
             setUser({
               id: firebaseUser.uid,
               phone: firebaseUser.phoneNumber || "",
               full_name: "",
-              role: "BUYER", // default temporary role
-              latitude: DEMO_LAT,
-              longitude: DEMO_LNG,
+              role: "BUYER",
             });
             setScreen("register");
           }
@@ -3097,6 +3285,10 @@ export default function App() {
       if (!user || cart.length === 0) return;
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const id = `ORD-${otp}`;
+      const matchingProduct = products.find((p) => p.id === cart[0].productId);
+      const seller_lat = matchingProduct?.latitude ?? DEMO_LAT;
+      const seller_lng = matchingProduct?.longitude ?? DEMO_LNG;
+
       const order: Order = {
         id,
         buyer_id: user.id,
@@ -3113,6 +3305,8 @@ export default function App() {
           quantity: i.quantity,
           unit_price: i.unitPrice,
         })),
+        seller_lat,
+        seller_lng,
       };
       try {
         await setDoc(doc(db, "orders", id), order);
@@ -3123,7 +3317,7 @@ export default function App() {
         showToast("Failed to place order: " + err.message, "error");
       }
     },
-    [user, cart, showToast, navigate]
+    [user, cart, products, showToast, navigate]
   );
 
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
@@ -3228,7 +3422,8 @@ export default function App() {
       {screen === "volunteer-dashboard" && (
         <VolunteerDashboard
           {...sharedProps}
-          readyOrders={orders.filter((o) => o.status === "READY")}
+          pendingOrders={orders.filter((o) => o.status === "PENDING")}
+          products={products}
           onAccept={async (id) => {
             try {
               await updateDoc(doc(db, "orders", id), {
@@ -3247,6 +3442,18 @@ export default function App() {
               showToast("Order delivery completed!", "success");
             } catch (err: any) {
               showToast("Failed to complete delivery: " + err.message, "error");
+            }
+          }}
+          onToggleActive={async () => {
+            try {
+              await updateDoc(doc(db, "profiles", user!.id), {
+                is_active: !user?.is_active,
+              });
+              // The onSnapshot profile listener auto-updates user.is_active —
+              // so the toggle reflects instantly on all devices logged in to
+              // the same account.
+            } catch (err: any) {
+              showToast("Failed to update availability: " + err.message, "error");
             }
           }}
           onLogout={handleLogout}
