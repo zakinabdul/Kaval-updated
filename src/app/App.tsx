@@ -5,7 +5,7 @@ import {
   Clock, FileText, CheckCircle2, AlertTriangle, ShieldCheck, LogOut,
 } from "lucide-react";
 import logo from "../assets/logo.jpg";
-import { auth, db, storage } from "../firebase";
+import { auth, db } from "../firebase";
 import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
@@ -25,7 +25,7 @@ import {
   where,
   getDocs
 } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+// Firebase Storage removed — images are now uploaded via Cloudinary
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -105,84 +105,18 @@ interface Order {
   otp?: string;
   created_at: string;
   items: OrderItem[];
+  volunteer_id?: string;
+  volunteer_name?: string;
+  seller_lat?: number;
+  seller_lng?: number;
 }
 
-// ─── Demo data ────────────────────────────────────────────────────────────────
-
-const DEMO_LAT = 10.5276;
-const DEMO_LNG = 76.2144;
-
-const DEMO_PROFILES: Record<string, Profile> = {
-  "9876543210": {
-    id: "seller-1", phone: "9876543210", full_name: "Rajan Nair",
-    role: "SELLER", latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  "9876543211": {
-    id: "buyer-1", phone: "9876543211", full_name: "Meera Krishnan",
-    role: "BUYER", latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  "9876543212": {
-    id: "volunteer-1", phone: "9876543212", full_name: "Suresh Kumar",
-    role: "VOLUNTEER", is_active: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-};
-
-const INIT_PRODUCTS: Product[] = [
-  {
-    id: "p1", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Fresh Kappa (Tapioca)",
-    description: "Farm-fresh tapioca harvested this morning. Best with fish curry.",
-    price: 45, category: "FARM_FRESH",
-    image_url: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p2", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Coconut Ladoo",
-    description: "Homemade coconut ladoos with jaggery. 12 pieces per pack.",
-    price: 120, category: "PALAHARANGAL",
-    image_url: "https://images.unsplash.com/photo-1606914501449-5a96b6ce24ca?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p3", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Kerala Banana Chips",
-    description: "Crispy nendran banana chips fried in coconut oil. 250g pack.",
-    price: 85, category: "LOCAL_KADA",
-    image_url: "https://images.unsplash.com/photo-1621939514649-280e2ee25f60?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p4", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Handwoven Coir Mat",
-    description: "Traditional Kerala coir doormat, 18×30 inches. Natural and durable.",
-    price: 350, category: "HANDCRAFTED",
-    image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: false, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-];
-
-const INIT_ORDERS: Order[] = [
-  {
-    id: "ORD-7429", buyer_id: "buyer-1", seller_id: "seller-1",
-    seller_name: "Rajan Nair", buyer_name: "Meera Krishnan",
-    status: "OUT_FOR_DELIVERY", total_amount: 205,
-    delivery_address: "TC 12/345, Near Panchayath Office, Thrissur",
-    otp: "7429",
-    created_at: new Date(Date.now() - 3600000).toISOString(),
-    items: [
-      { product_name: "Fresh Kappa (Tapioca)", quantity: 2, unit_price: 45 },
-      { product_name: "Coconut Ladoo", quantity: 1, unit_price: 120 },
-    ],
-  },
-  {
-    id: "ORD-3851", buyer_id: "buyer-1", seller_id: "seller-1",
-    seller_name: "Rajan Nair", buyer_name: "Meera Krishnan",
-    status: "COMPLETED", total_amount: 85,
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-    items: [{ product_name: "Kerala Banana Chips", quantity: 1, unit_price: 85 }],
-  },
-];
+// ─── Location fallback ────────────────────────────────────────────────────────
+// Used only when a user's GPS coordinates are unavailable.
+// Lat/lng of 0,0 is the middle of the Atlantic Ocean — guaranteed to be
+// outside any real 20 km radius, so unlocated users never see wrong results.
+const FALLBACK_LAT = 0;
+const FALLBACK_LNG = 0;
 
 // ─── Utils ────────────────────────────────────────────────────────────────────
 
@@ -482,10 +416,8 @@ function LoginScreen({
     try {
       await confirmResult.confirm(otp);
       showToast("OTP verified successfully!", "success");
-      const clean = phone.replace(/\D/g, "");
-      const profile = DEMO_PROFILES[clean];
-      if (profile) onLogin(profile);
-      else navigate("register");
+      // onAuthStateChanged fires automatically after confirm() and handles routing:
+      // existing users → their dashboard, new users → register screen.
     } catch (error: any) {
       console.error("Error verifying OTP:", error);
       showToast("Invalid OTP code", "error");
@@ -520,29 +452,6 @@ function LoginScreen({
           <div className="text-5xl font-black text-[#2d5a27] mb-2 tracking-tight">kavala.</div>
           <div className="text-[#5a5a4a] text-sm font-medium">Your neighbourhood marketplace</div>
 
-          {/* Role visual icons */}
-          <div className="flex items-center justify-center gap-6 mt-6 bg-white/50 backdrop-blur-md py-3 px-6 rounded-2xl border border-[#e0d8c8]/50 shadow-sm">
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-green-50 text-[#2d5a27] flex items-center justify-center border border-green-100 shadow-sm">
-                <ShoppingBag size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Buy</span>
-            </div>
-            <div className="w-px h-6 bg-[#e0d8c8]/60" />
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center border border-amber-100 shadow-sm">
-                <Home size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Sell</span>
-            </div>
-            <div className="w-px h-6 bg-[#e0d8c8]/60" />
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="w-11 h-11 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center border border-blue-100 shadow-sm">
-                <Truck size={18} className="stroke-[2]" />
-              </div>
-              <span className="text-[10px] font-bold text-[#5a5a4a]">Deliver</span>
-            </div>
-          </div>
         </div>
 
         {/* Input & Form Container */}
@@ -684,15 +593,15 @@ function RegisterScreen({
           onRegister(profile);
         },
         (error) => {
-          console.warn("Geolocation failed or denied, using default Thrissur location:", error);
-          showToast("Location denied. Defaulting to Thrissur location.", "error");
+          console.warn("Geolocation failed or denied, using device default:", error);
+          showToast("Location denied. Using last known location.", "error");
           const profile: Profile = {
             id: `${role.toLowerCase()}-${Date.now()}`,
             phone: "new",
             full_name: name.trim(),
             role,
-            latitude: DEMO_LAT,
-            longitude: DEMO_LNG,
+            latitude: FALLBACK_LAT,
+            longitude: FALLBACK_LNG,
           };
           setFetchingLocation(false);
           showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
@@ -701,14 +610,14 @@ function RegisterScreen({
         { enableHighAccuracy: true, timeout: 6000 }
       );
     } else {
-      showToast("Geolocation not supported. Defaulting to Thrissur location.", "error");
+      showToast("Geolocation not supported. Location may be inaccurate.", "error");
       const profile: Profile = {
         id: `${role.toLowerCase()}-${Date.now()}`,
         phone: "new",
         full_name: name.trim(),
         role,
-        latitude: DEMO_LAT,
-        longitude: DEMO_LNG,
+        latitude: FALLBACK_LAT,
+        longitude: FALLBACK_LNG,
       };
       setFetchingLocation(false);
       showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
@@ -819,14 +728,45 @@ function BuyerHome({
 }) {
   const [cat, setCat] = useState<FilterCategory>("ALL");
   const [loading, setLoading] = useState(true);
+  const [locationName, setLocationName] = useState("Locating…");
 
   useEffect(() => {
     const t = setTimeout(() => setLoading(false), 900);
     return () => clearTimeout(t);
   }, []);
 
-  const uLat = user?.latitude ?? DEMO_LAT;
-  const uLng = user?.longitude ?? DEMO_LNG;
+  const uLat = user?.latitude ?? FALLBACK_LAT;
+  const uLng = user?.longitude ?? FALLBACK_LNG;
+
+  // Reverse-geocode the user's real coordinates to show a human-readable location.
+  // Uses the free OpenStreetMap Nominatim API — no API key needed.
+  useEffect(() => {
+    if (!uLat || !uLng) return;
+    let cancelled = false;
+    fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${uLat}&lon=${uLng}&zoom=10&accept-language=en`,
+      { headers: { "Accept-Language": "en" } }
+    )
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        const addr = data.address || {};
+        const place =
+          addr.village ||
+          addr.suburb ||
+          addr.town ||
+          addr.city ||
+          addr.county ||
+          addr.state_district ||
+          addr.state ||
+          "Unknown location";
+        setLocationName(place);
+      })
+      .catch(() => {
+        if (!cancelled) setLocationName("Location unavailable");
+      });
+    return () => { cancelled = true; };
+  }, [uLat, uLng]);
 
   const visible = products.filter((p) => {
     const d = haversine(uLat, uLng, p.latitude, p.longitude);
@@ -849,7 +789,7 @@ function BuyerHome({
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
               <MapPin size={11} color="#5a5a4a" />
-              <span>Thrissur, Kerala</span>
+              <span>{locationName}</span>
             </div>
             <button
               onClick={() => setLang(lang === "en" ? "ml" : "en")}
@@ -1319,6 +1259,13 @@ function OrderTrackCard({ order }: { order: Order }) {
       <div className="text-[#5a5a4a] text-xs">
         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
       </div>
+      {/* Show volunteer name when out for delivery */}
+      {order.status === "OUT_FOR_DELIVERY" && order.volunteer_name && (
+        <div className="flex items-center gap-1.5 text-xs text-[#1a4a8a] bg-blue-50 rounded-xl px-3 py-1.5" style={{ border: "0.5px solid #bfdbfe" }}>
+          <Truck size={12} />
+          <span className="font-medium">Volunteer: {order.volunteer_name}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
         {showOtp && order.otp && (
@@ -1733,9 +1680,22 @@ function SellerOrderCard({
       <div className="text-[#5a5a4a] text-xs">
         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
       </div>
+      {/* Volunteer info when out for delivery */}
+      {order.status === "OUT_FOR_DELIVERY" && order.volunteer_name && (
+        <div className="flex items-center gap-1.5 text-xs text-[#1a4a8a] bg-blue-50 rounded-xl px-3 py-1.5" style={{ border: "0.5px solid #bfdbfe" }}>
+          <Truck size={12} />
+          <span className="font-medium">{order.volunteer_name} is delivering</span>
+        </div>
+      )}
+      {order.delivery_address && (
+        <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+          <MapPin size={11} />
+          <span>{order.delivery_address}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
-        {order.status === "ACCEPTED" && (
+        {order.status === "PENDING" && (
           <button
             onClick={onMarkReady}
             className="h-10 px-4 bg-purple-600 text-white rounded-full text-xs font-semibold"
@@ -1747,6 +1707,84 @@ function SellerOrderCard({
     </div>
   );
 }
+// ─── Image Compression Helper ─────────────────────────────────────────────────
+/** Compress an image File to a Blob using a canvas, capping dimensions and quality. */
+const compressImage = (file: File, maxW = 1200, maxH = 1200, quality = 0.8): Promise<Blob> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.src = event.target?.result as string;
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > maxW) { height = Math.round((height * maxW) / width); width = maxW; }
+        } else {
+          if (height > maxH) { width = Math.round((width * maxH) / height); height = maxH; }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => { if (blob) resolve(blob); else reject(new Error("Canvas toBlob failed")); },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.onerror = (err) => reject(err);
+    };
+    reader.onerror = (err) => reject(err);
+  });
+};
+
+// ─── Cloudinary Upload Helpers ────────────────────────────────────────────────
+const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+
+/** Upload a pre-compressed Blob to Cloudinary via unsigned preset.
+ *  Retries up to `retries` times with exponential backoff. */
+const uploadToCloudinaryWithRetry = async (
+  blob: Blob,
+  folder: string,
+  retries = 3,
+  delay = 1000
+): Promise<string> => {
+  const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+  for (let i = 0; i < retries; i++) {
+    try {
+      const formData = new FormData();
+      formData.append("file", blob, `upload_${Date.now()}.jpg`);
+      formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+      formData.append("folder", folder);
+      const res = await fetch(url, { method: "POST", body: formData });
+      if (!res.ok) throw new Error(`Cloudinary responded with status ${res.status}`);
+      const data = await res.json();
+      return data.secure_url as string;
+    } catch (err) {
+      if (i === retries - 1) throw err;
+      console.warn(`Cloudinary upload attempt ${i + 1} failed. Retrying in ${delay}ms…`, err);
+      await new Promise((res) => setTimeout(res, delay));
+      delay *= 2;
+    }
+  }
+  throw new Error("Cloudinary upload failed after maximum retries");
+};
+
+const uploadProductImage = async (productId: string, file: File): Promise<string> => {
+  // Compress product image to a lighter size (max 800px width/height, 80% quality)
+  const compressedBlob = await compressImage(file, 800, 800, 0.8);
+  return uploadToCloudinaryWithRetry(compressedBlob, `kavala/product_images/${productId}`);
+};
+
+/** Compress + upload a volunteer document file to Cloudinary. */
+const uploadDocument = async (userId: string, fieldName: string, file: File): Promise<string> => {
+  const compressedBlob = await compressImage(file, 1200, 1200, 0.8);
+  return uploadToCloudinaryWithRetry(compressedBlob, `kavala/volunteer_docs/${userId}/${fieldName}`);
+};
 
 function AddProductSheet({
   user,
@@ -1765,34 +1803,57 @@ function AddProductSheet({
   const [desc, setDesc] = useState("");
   const [inStock, setInStock] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [imgFile, setImgFile] = useState<File | null>(null);
+  const [imgPreview, setImgPreview] = useState<string | null>(null);
 
   const cats: ProductCategory[] = [
     "FARM_FRESH", "PALAHARANGAL", "LOCAL_KADA", "HANDCRAFTED",
   ];
 
-  const handleSave = () => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setImgFile(file);
+      setImgPreview(URL.createObjectURL(file));
+    }
+  };
+
+  const handleSave = async () => {
     if (!name.trim()) { showToast("Enter product name", "error"); return; }
     if (!price || isNaN(Number(price)) || Number(price) <= 0) {
       showToast("Enter valid price", "error");
       return;
     }
     setSaving(true);
-    setTimeout(() => {
+    try {
+      const prodId = `p-${Date.now()}`;
+      let imageUrl = "";
+      
+      if (imgFile) {
+        showToast("Uploading product image...", "success");
+        imageUrl = await uploadProductImage(prodId, imgFile);
+      }
+      
       const p: Product = {
-        id: `p-${Date.now()}`,
+        id: prodId,
         seller_id: user?.id ?? "seller-1",
         seller_name: user?.full_name ?? "Seller",
         name: name.trim(),
         description: desc.trim() || undefined,
         price: Number(price),
         category: cat,
+        image_url: imageUrl || undefined,
         is_in_stock: inStock,
-        latitude: user?.latitude ?? DEMO_LAT,
-        longitude: user?.longitude ?? DEMO_LNG,
+        latitude: user?.latitude ?? FALLBACK_LAT,
+        longitude: user?.longitude ?? FALLBACK_LNG,
       };
-      setSaving(false);
       onAdd(p);
-    }, 600);
+    } catch (err: any) {
+      console.error("Error saving product:", err);
+      showToast("Failed to upload image: " + err.message, "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1818,13 +1879,35 @@ function AddProductSheet({
         </div>
 
         <div className="px-6 pt-5 pb-10 space-y-5">
-          {/* Image placeholder */}
-          <div
-            className="w-full h-32 bg-[#f5f0e8] rounded-2xl flex flex-col items-center justify-center gap-2"
-            style={{ border: "1.5px dashed #e0d8c8" }}
-          >
-            <Camera size={22} color="#5a5a4a" />
-            <span className="text-[#5a5a4a] text-sm">Add photo</span>
+          {/* Image Upload Area */}
+          <div className="space-y-1.5">
+            <label className="text-[#2a2a1a] text-xs font-semibold block">Product Photo</label>
+            <label
+              htmlFor="product-photo-upload"
+              className="relative w-full h-32 bg-[#f5f0e8] rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer border-dashed border-2 border-[#e0d8c8] hover:border-[#2d5a27] transition-all overflow-hidden text-center"
+            >
+              <input
+                type="file"
+                id="product-photo-upload"
+                accept="image/*"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              {imgPreview ? (
+                <div className="absolute inset-0 w-full h-full bg-white">
+                  <img src={imgPreview} alt="Product Preview" className="w-full h-full object-cover" />
+                  <div className="absolute inset-0 bg-black/40 hover:opacity-100 opacity-0 flex items-center justify-center text-white text-xs font-bold transition-opacity">
+                    Change Photo
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Camera size={22} className="text-[#5a5a4a]" />
+                  <span className="text-[#5a5a4a] text-xs font-semibold">Upload Photo</span>
+                  <span className="text-[10px] text-[#8a8575]">PNG, JPG up to 5MB</span>
+                </>
+              )}
+            </label>
           </div>
 
           <div>
@@ -1918,45 +2001,64 @@ function AddProductSheet({
 
 function VolunteerDashboard({
   user,
-  readyOrders,
+  pendingOrders,
+  products,
   showToast,
   onAccept,
   onComplete,
+  onToggleActive,
   onLogout,
 }: {
   user: Profile | null;
-  readyOrders: Order[];
+  pendingOrders: Order[];
+  products: Product[];
   showToast: (m: string, t?: "success" | "error") => void;
   onAccept: (id: string) => void;
   onComplete: (id: string) => void;
+  onToggleActive: () => void;
   onLogout: () => void;
 }) {
-  const [active, setActive] = useState(false);
-  const [delivery, setDelivery] = useState<Order | null>(null);
+  const active = user?.is_active ?? false;
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [myDeliveries, setMyDeliveries] = useState<Order[]>([]);
+  const [otpOrder, setOtpOrder] = useState<Order | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [otpErr, setOtpErr] = useState(false);
   const [celebrated, setCelebrated] = useState(false);
 
+  const userLat = user?.latitude ?? FALLBACK_LAT;
+  const userLng = user?.longitude ?? FALLBACK_LNG;
+
+  const nearbyPendingOrders = pendingOrders.filter((order) => {
+    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
+    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
+    const d = haversine(userLat, userLng, sLat, sLng);
+    console.log(`[Volunteer Filter] Order ${order.id} | seller: (${sLat.toFixed(4)}, ${sLng.toFixed(4)}) | volunteer: (${userLat.toFixed(4)}, ${userLng.toFixed(4)}) | dist: ${d.toFixed(2)} km | pass: ${d <= 20}`);
+    return d <= 20;
+  });
+  console.log(`[Volunteer] active=${active} | pendingOrders.length=${pendingOrders.length} | nearbyPendingOrders.length=${nearbyPendingOrders.length}`);
+
   const toggleActive = () => {
-    setActive((a) => !a);
+    onToggleActive();
     showToast(!active ? "You are now active! 🟢" : "You are now offline.");
   };
 
   const handleAccept = (order: Order) => {
     onAccept(order.id);
-    setDelivery({ ...order, status: "OUT_FOR_DELIVERY" });
-    showToast("Delivery accepted! Head to seller. 🛵");
+    const accepted = { ...order, status: "OUT_FOR_DELIVERY" as const };
+    setMyDeliveries((prev) => [...prev, accepted]);
+    setSelectedOrder(null);
+    showToast("Delivery accepted! Head to the seller. 🛵", "success");
   };
 
   const handleOtp = (otp: string) => {
-    if (!delivery) return;
-    if (otp === delivery.otp) {
-      onComplete(delivery.id);
+    if (!otpOrder) return;
+    if (otp === otpOrder.otp) {
+      onComplete(otpOrder.id);
+      setMyDeliveries((prev) => prev.filter((d) => d.id !== otpOrder.id));
       setCelebrated(true);
-      setTimeout(() => {
-        setCelebrated(false);
-        setDelivery(null);
-      }, 3500);
+      setOtpOrder(null);
+      setTimeout(() => setCelebrated(false), 3500);
     } else {
       setOtpErr(true);
       setResetKey((k) => k + 1);
@@ -1965,7 +2067,7 @@ function VolunteerDashboard({
     }
   };
 
-  // Celebration screen
+  // ── Celebration screen ────────────────────────────────────────────────────
   if (celebrated) {
     return (
       <div
@@ -1981,57 +2083,42 @@ function VolunteerDashboard({
     );
   }
 
-  // Active delivery view
-  if (delivery) {
+  // ── OTP confirmation screen ───────────────────────────────────────────────
+  if (otpOrder) {
     return (
       <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
-        <div
-          className="bg-white px-4 pt-12 pb-4"
-          style={{ borderBottom: "0.5px solid #e0d8c8" }}
-        >
-          <div className="text-lg font-bold text-[#2a2a1a]">Active Delivery</div>
-          <div className="text-[#5a5a4a] text-sm mt-0.5">{delivery.id}</div>
+        <div className="bg-white px-4 pt-12 pb-4 flex items-center gap-3" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+          <button onClick={() => setOtpOrder(null)} className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#f5f0e8]">
+            <ArrowLeft size={18} color="#2a2a1a" />
+          </button>
+          <div>
+            <div className="text-base font-bold text-[#2a2a1a]">Confirm Delivery</div>
+            <div className="text-[#5a5a4a] text-xs">{otpOrder.id}</div>
+          </div>
         </div>
         <div className="px-4 pt-5 space-y-4">
-          <div
-            className="bg-white rounded-2xl p-4"
-            style={{ border: "0.5px solid #e0d8c8" }}
-          >
-            <div
-              className="text-xs font-bold text-[#1a4a8a] bg-blue-50 rounded-full px-3 py-1 inline-block mb-3"
-              style={{ border: "0.5px solid #bfdbfe" }}
-            >
+          <div className="bg-white rounded-2xl p-4 space-y-2" style={{ border: "0.5px solid #e0d8c8" }}>
+            <div className="text-xs font-bold text-[#1a4a8a] bg-blue-50 rounded-full px-3 py-1 inline-block mb-2" style={{ border: "0.5px solid #bfdbfe" }}>
               OUT FOR DELIVERY
             </div>
-            <div className="font-semibold text-[#2a2a1a] text-sm mb-1">
-              Pick up from: {delivery.seller_name}
+            <div className="font-semibold text-[#2a2a1a] text-sm">Pick up from: {otpOrder.seller_name}</div>
+            <div className="text-[#5a5a4a] text-sm">
+              {otpOrder.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
             </div>
-            <div className="text-[#5a5a4a] text-sm mb-3">
-              {delivery.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
-            </div>
-            {delivery.delivery_address && (
+            {otpOrder.delivery_address && (
               <div className="flex items-start gap-1.5 text-[#5a5a4a] text-sm">
                 <MapPin size={13} className="mt-0.5 flex-shrink-0" />
-                <span>{delivery.delivery_address}</span>
+                <span>{otpOrder.delivery_address}</span>
               </div>
             )}
+            <div className="text-[#2d5a27] font-bold">₹{otpOrder.total_amount}</div>
           </div>
-
-          <div
-            className="bg-white rounded-2xl p-5"
-            style={{ border: "0.5px solid #e0d8c8" }}
-          >
-            <h3 className="text-[#2a2a1a] font-bold text-base mb-1">
-              Confirm Delivery
-            </h3>
-            <p className="text-[#5a5a4a] text-sm mb-5">
-              Ask the buyer for their 4-digit delivery OTP
-            </p>
+          <div className="bg-white rounded-2xl p-5" style={{ border: "0.5px solid #e0d8c8" }}>
+            <h3 className="text-[#2a2a1a] font-bold text-base mb-1">Enter Delivery OTP</h3>
+            <p className="text-[#5a5a4a] text-sm mb-5">Ask the buyer for their 4-digit delivery OTP</p>
             <OtpInput length={4} onComplete={handleOtp} resetKey={resetKey} />
             {otpErr && (
-              <p className="text-center text-[#dc2626] text-sm mt-3">
-                Wrong OTP. Ask the buyer again.
-              </p>
+              <p className="text-center text-[#dc2626] text-sm mt-3">Wrong OTP. Ask the buyer again.</p>
             )}
           </div>
         </div>
@@ -2039,231 +2126,261 @@ function VolunteerDashboard({
     );
   }
 
-  // Main volunteer screen
+  // ── Main volunteer screen ─────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
       {/* Header */}
-      <div
-        className="bg-white px-4 pt-12 pb-4 flex items-center justify-between"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
+      <div className="bg-white px-4 pt-12 pb-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-full bg-[#1a4a8a] flex items-center justify-center flex-shrink-0">
-            <span className="text-white font-bold">
-              {user ? initials(user.full_name) : "?"}
-            </span>
+            <span className="text-white font-bold">{user ? initials(user.full_name) : "?"}</span>
           </div>
           <div>
             <div className="text-[#2a2a1a] font-bold text-base">{user?.full_name}</div>
             <div className="text-[#5a5a4a] text-xs">Delivery Volunteer</div>
           </div>
         </div>
-        <button
-          onClick={onLogout}
-          className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full"
-          style={{ border: "0.5px solid #e0d8c8" }}
-        >
+        <button onClick={onLogout} className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full" style={{ border: "0.5px solid #e0d8c8" }}>
           Sign out
         </button>
       </div>
 
-      <div className="px-4 pt-5 space-y-5">
+      <div className="px-4 pt-5 pb-32 space-y-5">
         {/* Active toggle */}
         <button
           onClick={toggleActive}
           className={`w-full h-14 rounded-full font-bold text-base flex items-center justify-center gap-3 transition-all ${
-            active
-              ? "bg-[#2d5a27] text-white"
-              : "bg-white text-[#5a5a4a]"
+            active ? "bg-[#2d5a27] text-white" : "bg-white text-[#5a5a4a]"
           }`}
-          style={{
-            border: active ? "none" : "0.5px solid #e0d8c8",
-          }}
+          style={{ border: active ? "none" : "0.5px solid #e0d8c8" }}
         >
           <span>{active ? "🟢" : "🔴"}</span>
-          <span>
-            {active ? "Active — Accepting deliveries" : "Offline — Tap to go active"}
-          </span>
+          <span>{active ? "Active — Accepting deliveries" : "Offline — Tap to go active"}</span>
         </button>
 
         {!active ? (
           // Offline state
           <div className="flex flex-col items-center py-10 text-center">
-            {/* Scooter illustration */}
-            <svg
-              viewBox="0 0 220 150"
-              className="w-52 h-auto mb-6"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
+            <svg viewBox="0 0 220 150" className="w-52 h-auto mb-6" fill="none" xmlns="http://www.w3.org/2000/svg">
               <ellipse cx="110" cy="138" rx="80" ry="8" fill="#e0d8c8" />
-              {/* Body */}
               <rect x="70" y="68" width="80" height="42" rx="12" fill="#c47c1a" />
-              {/* Windshield */}
               <rect x="120" y="52" width="28" height="26" rx="6" fill="#e8d5b0" />
-              {/* Handle bars */}
               <rect x="118" y="50" width="8" height="14" rx="3" fill="#5a5a4a" />
               <rect x="138" y="50" width="8" height="10" rx="3" fill="#5a5a4a" />
-              {/* Seat */}
               <rect x="68" y="62" width="50" height="12" rx="6" fill="#2d5a27" />
-              {/* Front fork */}
               <rect x="148" y="78" width="8" height="26" rx="3" fill="#5a5a4a" />
-              {/* Rear strut */}
               <rect x="60" y="82" width="6" height="22" rx="3" fill="#5a5a4a" />
-              {/* Wheels */}
               <circle cx="75" cy="114" r="18" fill="#2a2a1a" />
               <circle cx="75" cy="114" r="10" fill="#5a5a4a" />
               <circle cx="75" cy="114" r="4" fill="#c8c4b8" />
               <circle cx="148" cy="114" r="18" fill="#2a2a1a" />
               <circle cx="148" cy="114" r="10" fill="#5a5a4a" />
               <circle cx="148" cy="114" r="4" fill="#c8c4b8" />
-              {/* Rider silhouette */}
               <circle cx="98" cy="48" r="12" fill="#5a5a4a" />
               <rect x="88" y="58" width="20" height="18" rx="5" fill="#5a5a4a" />
             </svg>
-            <p className="text-[#2a2a1a] font-semibold text-base">
-              {"You're offline"}
-            </p>
-            <p className="text-[#5a5a4a] text-sm mt-1">
-              Go active to see nearby delivery requests
-            </p>
-          </div>
-        ) : readyOrders.length === 0 ? (
-          <div className="text-center py-14">
-            <div className="text-4xl mb-3">🛵</div>
-            <p className="text-[#2a2a1a] font-semibold">No orders nearby</p>
-            <p className="text-[#5a5a4a] text-sm mt-1">
-              {"We'll notify you when there's a pickup"}
-            </p>
+            <p className="text-[#2a2a1a] font-semibold text-base">{"You're offline"}</p>
+            <p className="text-[#5a5a4a] text-sm mt-1">Go active to see nearby delivery requests</p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <p className="text-[#5a5a4a] text-sm font-semibold">
-              {readyOrders.length} order{readyOrders.length !== 1 ? "s" : ""} ready for pickup
-            </p>
-            {readyOrders.map((order) => (
-              <div
-                key={order.id}
-                className="bg-white rounded-2xl p-4 space-y-2"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
-                    <div className="text-[#5a5a4a] text-xs mt-0.5">
-                      From: {order.seller_name}
+          <>
+            {/* ── My Active Deliveries ───────────────────────────────── */}
+            {myDeliveries.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-[#2a2a1a] text-sm font-bold">
+                  My Active Deliveries ({myDeliveries.length})
+                </p>
+                {myDeliveries.map((order) => (
+                  <div
+                    key={order.id}
+                    className="bg-white rounded-2xl p-4 space-y-2"
+                    style={{ border: "1.5px solid #1a4a8a" }}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
+                        <div className="text-[#5a5a4a] text-xs mt-0.5">From: {order.seller_name}</div>
+                      </div>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-[#1a4a8a]" style={{ border: "0.5px solid #bfdbfe" }}>
+                        OUT FOR DELIVERY
+                      </span>
+                    </div>
+                    <div className="text-[#5a5a4a] text-xs">
+                      {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                    </div>
+                    {order.delivery_address && (
+                      <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                        <MapPin size={11} />
+                        <span>{order.delivery_address}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+                      <button
+                        onClick={() => setOtpOrder(order)}
+                        className="h-10 px-5 bg-[#2d5a27] text-white rounded-full text-sm font-semibold cursor-pointer"
+                      >
+                        Confirm Delivery
+                      </button>
                     </div>
                   </div>
-                  <span
-                    className="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-50 text-purple-700"
-                    style={{ border: "0.5px solid #d8b4fe" }}
-                  >
-                    READY FOR PICKUP
-                  </span>
-                </div>
-                <div className="text-[#5a5a4a] text-xs">
-                  {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
-                </div>
-                {order.delivery_address && (
-                  <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
-                    <MapPin size={11} />
-                    <span>{order.delivery_address}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
-                  <button
-                    onClick={() => handleAccept(order)}
-                    className="h-10 px-5 bg-[#1a4a8a] text-white rounded-full text-sm font-semibold cursor-pointer"
-                  >
-                    Accept Delivery
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+
+            {/* ── Pending Orders ─────────────────────────────────────── */}
+            {nearbyPendingOrders.length === 0 ? (
+              <div className="text-center py-14">
+                <div className="text-4xl mb-3">🛵</div>
+                <p className="text-[#2a2a1a] font-semibold">No pending orders nearby</p>
+                <p className="text-[#5a5a4a] text-sm mt-1">{"We'll notify you when there's a pickup"}</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-[#5a5a4a] text-sm font-semibold">
+                  {nearbyPendingOrders.length} pending order{nearbyPendingOrders.length !== 1 ? "s" : ""} available
+                </p>
+                {nearbyPendingOrders.map((order) => {
+                  const alreadyAccepted = myDeliveries.some((d) => d.id === order.id);
+                  const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
+                  const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
+                  const distanceVal = haversine(
+                    userLat,
+                    userLng,
+                    sLat,
+                    sLng
+                  ).toFixed(1);
+                  return (
+                    <div
+                      key={order.id}
+                      className="bg-white rounded-2xl p-4 space-y-2"
+                      style={{ border: "0.5px solid #e0d8c8", opacity: alreadyAccepted ? 0.5 : 1 }}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
+                          <div className="text-[#5a5a4a] text-xs mt-0.5">
+                            From: {order.seller_name} <span className="text-[#2d5a27] font-semibold">({distanceVal} km away)</span>
+                          </div>
+                        </div>
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700" style={{ border: "0.5px solid #fde68a" }}>
+                          PENDING
+                        </span>
+                      </div>
+                      <div className="text-[#5a5a4a] text-xs">
+                        {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                      </div>
+                      {order.delivery_address && (
+                        <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                          <MapPin size={11} />
+                          <span>{order.delivery_address}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+                        {!alreadyAccepted && (
+                          <button
+                            onClick={() => setSelectedOrder(order)}
+                            className="h-10 px-5 bg-[#f5f0e8] text-[#2a2a1a] rounded-full text-sm font-semibold cursor-pointer"
+                            style={{ border: "0.5px solid #e0d8c8" }}
+                          >
+                            View Details
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
+
+      {/* ── Order Detail Sheet ─────────────────────────────────────────────── */}
+      {selectedOrder && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-end" onClick={() => setSelectedOrder(null)}>
+          <div className="bg-white w-full rounded-t-3xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 bg-white pt-4 pb-3 px-5" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+              <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-3" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-[#2a2a1a] font-bold text-base">Order Details</h3>
+                <button onClick={() => setSelectedOrder(null)}>
+                  <X size={20} color="#5a5a4a" />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-5 pt-4 pb-8 space-y-4">
+              {/* Order meta */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[#2a2a1a] font-bold text-sm">{selectedOrder.id}</div>
+                  <div className="text-[#5a5a4a] text-xs mt-0.5">{timeAgo(selectedOrder.created_at)}</div>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700" style={{ border: "0.5px solid #fde68a" }}>PENDING</span>
+              </div>
+
+              {/* Seller */}
+              <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Pick up from</div>
+                <div className="text-[#2a2a1a] font-semibold text-sm">
+                  {selectedOrder.seller_name}
+                  {(() => {
+                    const sLat = selectedOrder.seller_lat ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.latitude ?? FALLBACK_LAT;
+                    const sLng = selectedOrder.seller_lng ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.longitude ?? FALLBACK_LNG;
+                    const distanceVal = haversine(userLat, userLng, sLat, sLng).toFixed(1);
+                    return <span className="text-[#2d5a27] font-bold ml-2">({distanceVal} km away)</span>;
+                  })()}
+                </div>
+              </div>
+
+              {/* Items */}
+              <div className="bg-[#f5f0e8] rounded-xl p-3 space-y-2" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider">Items</div>
+                {selectedOrder.items.map((item, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-sm">
+                    <span className="text-[#2a2a1a]">{item.product_name} <span className="text-[#5a5a4a]">×{item.quantity}</span></span>
+                    <span className="text-[#2d5a27] font-semibold">₹{item.unit_price * item.quantity}</span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between pt-1 border-t border-[#e0d8c8]">
+                  <span className="text-[#2a2a1a] font-bold text-sm">Total</span>
+                  <span className="text-[#2d5a27] font-bold">₹{selectedOrder.total_amount}</span>
+                </div>
+              </div>
+
+              {/* Delivery address */}
+              {selectedOrder.delivery_address && (
+                <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                  <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Deliver to</div>
+                  <div className="flex items-start gap-2 text-sm text-[#2a2a1a]">
+                    <MapPin size={14} className="mt-0.5 flex-shrink-0 text-[#2d5a27]" />
+                    <span>{selectedOrder.delivery_address}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Buyer */}
+              <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Buyer</div>
+                <div className="text-[#2a2a1a] font-semibold text-sm">{selectedOrder.buyer_name}</div>
+              </div>
+
+              {/* Accept button */}
+              <button
+                onClick={() => handleAccept(selectedOrder)}
+                className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base active:scale-[0.98] transition-transform"
+              >
+                Accept This Delivery 🛵
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
-// Helper to compress an uploaded image and convert it to a Blob for storage upload
-const compressImage = (file: File, maxW = 1200, maxH = 1200, quality = 0.8): Promise<Blob> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      const img = new Image();
-      img.src = event.target?.result as string;
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > maxW) {
-            height = Math.round((height * maxW) / width);
-            width = maxW;
-          }
-        } else {
-          if (height > maxH) {
-            width = Math.round((width * maxH) / height);
-            height = maxH;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        ctx?.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              resolve(blob);
-            } else {
-              reject(new Error("Canvas conversion to blob failed"));
-            }
-          },
-          "image/jpeg",
-          quality
-        );
-      };
-      img.onerror = (err) => reject(err);
-    };
-    reader.onerror = (err) => reject(err);
-  });
-};
-
-const uploadDocumentWithRetry = async (
-  userId: string,
-  fieldName: string,
-  compressedBlob: Blob,
-  retries = 3,
-  delay = 1000
-): Promise<string> => {
-  const storageRef = ref(storage, `volunteer_docs/${userId}/${fieldName}_${Date.now()}.jpg`);
-  for (let i = 0; i < retries; i++) {
-    try {
-      const snapshot = await uploadBytes(storageRef, compressedBlob);
-      const downloadUrl = await getDownloadURL(snapshot.ref);
-      return downloadUrl;
-    } catch (err) {
-      if (i === retries - 1) throw err;
-      console.warn(`Upload attempt ${i + 1} failed. Retrying in ${delay}ms...`, err);
-      await new Promise((res) => setTimeout(res, delay));
-      delay *= 2; // exponential backoff
-    }
-  }
-  throw new Error("Upload failed after maximum retries");
-};
-
-const uploadDocument = async (userId: string, fieldName: string, file: File): Promise<string> => {
-  // Compress image on the client side before triggering the upload
-  const compressedBlob = await compressImage(file, 1200, 1200, 0.8);
-  // Upload to Firebase Storage with automatic retry logic
-  return uploadDocumentWithRetry(userId, fieldName, compressedBlob);
-};
 
 // ─── Volunteer Registration Form ──────────────────────────────────────────────
 function VolunteerRegistrationForm({
@@ -2879,15 +2996,40 @@ export default function App() {
               else if (profile.status === "pending") setScreen("volunteer-review");
               else setScreen("volunteer-registration");
             }
+
+            // ── Silently refresh real device location in background ──────────
+            // This overwrites any stale/demo coordinates saved in Firestore.
+            if (navigator.geolocation) {
+              navigator.geolocation.getCurrentPosition(
+                async (pos) => {
+                  const { latitude, longitude } = pos.coords;
+                  try {
+                    await updateDoc(doc(db, "profiles", firebaseUser.uid), {
+                      latitude,
+                      longitude,
+                    });
+                    // onSnapshot listener will automatically push the updated
+                    // coordinates into the user state — no manual setUser needed.
+                    console.log(`[Location] Updated to (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
+                  } catch (geoErr) {
+                    console.warn("[Location] Could not save updated location:", geoErr);
+                  }
+                },
+                (geoErr) => {
+                  // Silent failure — keep whatever is already in Firestore.
+                  console.warn("[Location] Could not refresh location:", geoErr.message);
+                },
+                { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+              );
+            }
           } else {
-            // User exists but has no profile document yet, route to registration
+            // User exists but has no profile document yet, route to registration.
+            // No FALLBACK_LAT/FALLBACK_LNG here — registration screen captures real location.
             setUser({
               id: firebaseUser.uid,
               phone: firebaseUser.phoneNumber || "",
               full_name: "",
-              role: "BUYER", // default temporary role
-              latitude: DEMO_LAT,
-              longitude: DEMO_LNG,
+              role: "BUYER",
             });
             setScreen("register");
           }
@@ -2938,18 +3080,8 @@ export default function App() {
         list.push({ id: d.id, ...d.data() } as Product);
       });
 
-      // Auto-seed default products if database is empty
-      if (list.length === 0) {
-        try {
-          for (const p of INIT_PRODUCTS) {
-            await addDoc(collection(db, "products"), p);
-          }
-        } catch (err) {
-          console.error("Error auto-seeding products:", err);
-        }
-      } else {
-        setProducts(list);
-      }
+      // No auto-seeding — products are added by real sellers with their actual location.
+      setProducts(list);
     }, (err) => {
       console.error("Error syncing products:", err);
     });
@@ -3074,6 +3206,10 @@ export default function App() {
       if (!user || cart.length === 0) return;
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const id = `ORD-${otp}`;
+      const matchingProduct = products.find((p) => p.id === cart[0].productId);
+      const seller_lat = matchingProduct?.latitude ?? FALLBACK_LAT;
+      const seller_lng = matchingProduct?.longitude ?? FALLBACK_LNG;
+
       const order: Order = {
         id,
         buyer_id: user.id,
@@ -3090,6 +3226,8 @@ export default function App() {
           quantity: i.quantity,
           unit_price: i.unitPrice,
         })),
+        seller_lat,
+        seller_lng,
       };
       try {
         await setDoc(doc(db, "orders", id), order);
@@ -3100,7 +3238,7 @@ export default function App() {
         showToast("Failed to place order: " + err.message, "error");
       }
     },
-    [user, cart, showToast, navigate]
+    [user, cart, products, showToast, navigate]
   );
 
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
@@ -3205,7 +3343,8 @@ export default function App() {
       {screen === "volunteer-dashboard" && (
         <VolunteerDashboard
           {...sharedProps}
-          readyOrders={orders.filter((o) => o.status === "READY")}
+          pendingOrders={orders.filter((o) => o.status === "PENDING")}
+          products={products}
           onAccept={async (id) => {
             try {
               await updateDoc(doc(db, "orders", id), {
@@ -3224,6 +3363,18 @@ export default function App() {
               showToast("Order delivery completed!", "success");
             } catch (err: any) {
               showToast("Failed to complete delivery: " + err.message, "error");
+            }
+          }}
+          onToggleActive={async () => {
+            try {
+              await updateDoc(doc(db, "profiles", user!.id), {
+                is_active: !user?.is_active,
+              });
+              // The onSnapshot profile listener auto-updates user.is_active —
+              // so the toggle reflects instantly on all devices logged in to
+              // the same account.
+            } catch (err: any) {
+              showToast("Failed to update availability: " + err.message, "error");
             }
           }}
           onLogout={handleLogout}
