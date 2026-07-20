@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ShoppingBag, Home, User, MapPin, Plus, Minus, X, Check,
   ArrowLeft, Camera, Edit3, Package, Truck, Bell,
+  Search, Star, Store, MessageSquare,
 } from "lucide-react";
 import logo from "../assets/logo.jpg";
 import { auth, db } from "../firebase";
@@ -35,10 +36,29 @@ type Screen =
 
 type Role = "BUYER" | "SELLER" | "VOLUNTEER";
 type OrderStatus =
-  | "PENDING" | "ACCEPTED" | "READY"
-  | "OUT_FOR_DELIVERY" | "COMPLETED" | "CANCELLED";
-type ProductCategory = "FARM_FRESH" | "PALAHARANGAL" | "LOCAL_KADA" | "HANDCRAFTED";
+  | "ORDER_REQUESTED"
+  | "PENDING"
+  | "ACCEPTED"
+  | "READY"
+  | "OUT_FOR_DELIVERY"
+  | "COMPLETED"
+  | "CANCELLED";
+export type ProductCategory =
+  | "VEGETABLES_FRUITS"
+  | "HOMECOOKED_FOOD"
+  | "CUSTOMISED_FOOD"
+  | "CRAFT_ITEMS"
+  | "STATIONARY";
 type FilterCategory = "ALL" | ProductCategory;
+
+export type SellerCategory =
+  | "VEGETABLES_FRUITS"
+  | "HOMECOOKED_FOOD"
+  | "CUSTOMISED_FOOD"
+  | "CRAFT_ITEMS"
+  | "STATIONARY";
+
+export type OrderAcceptanceMode = "DIRECT" | "PREBOOK";
 
 interface Profile {
   id: string;
@@ -48,6 +68,20 @@ interface Profile {
   is_active?: boolean;
   latitude?: number;
   longitude?: number;
+  shop_name?: string;
+  location_address?: string;
+  seller_categories?: SellerCategory[];
+  order_acceptance_mode?: OrderAcceptanceMode;
+}
+
+interface ShopReview {
+  id: string;
+  seller_id: string;
+  buyer_id: string;
+  buyer_name: string;
+  rating: number;
+  comment: string;
+  created_at: string;
 }
 
 interface Product {
@@ -60,6 +94,7 @@ interface Product {
   category: ProductCategory;
   image_url?: string;
   is_in_stock: boolean;
+  stock_quantity: number;
   latitude: number;
   longitude: number;
 }
@@ -75,6 +110,7 @@ interface CartItem {
 }
 
 interface OrderItem {
+  product_id?: string;
   product_name: string;
   quantity: number;
   unit_price: number;
@@ -99,77 +135,11 @@ interface Order {
 const DEMO_LAT = 10.5276;
 const DEMO_LNG = 76.2144;
 
-const DEMO_PROFILES: Record<string, Profile> = {
-  "9876543210": {
-    id: "seller-1", phone: "9876543210", full_name: "Rajan Nair",
-    role: "SELLER", latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  "9876543211": {
-    id: "buyer-1", phone: "9876543211", full_name: "Meera Krishnan",
-    role: "BUYER", latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  "9876543212": {
-    id: "volunteer-1", phone: "9876543212", full_name: "Suresh Kumar",
-    role: "VOLUNTEER", is_active: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-};
+const DEMO_PROFILES: Record<string, Profile> = {};
 
-const INIT_PRODUCTS: Product[] = [
-  {
-    id: "p1", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Fresh Kappa (Tapioca)",
-    description: "Farm-fresh tapioca harvested this morning. Best with fish curry.",
-    price: 45, category: "FARM_FRESH",
-    image_url: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p2", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Coconut Ladoo",
-    description: "Homemade coconut ladoos with jaggery. 12 pieces per pack.",
-    price: 120, category: "PALAHARANGAL",
-    image_url: "https://images.unsplash.com/photo-1606914501449-5a96b6ce24ca?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p3", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Kerala Banana Chips",
-    description: "Crispy nendran banana chips fried in coconut oil. 250g pack.",
-    price: 85, category: "LOCAL_KADA",
-    image_url: "https://images.unsplash.com/photo-1621939514649-280e2ee25f60?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: true, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-  {
-    id: "p4", seller_id: "seller-1", seller_name: "Rajan Nair",
-    name: "Handwoven Coir Mat",
-    description: "Traditional Kerala coir doormat, 18×30 inches. Natural and durable.",
-    price: 350, category: "HANDCRAFTED",
-    image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=500&h=320&fit=crop&auto=format",
-    is_in_stock: false, latitude: DEMO_LAT, longitude: DEMO_LNG,
-  },
-];
+const INIT_PRODUCTS: Product[] = [];
 
-const INIT_ORDERS: Order[] = [
-  {
-    id: "ORD-7429", buyer_id: "buyer-1", seller_id: "seller-1",
-    seller_name: "Rajan Nair", buyer_name: "Meera Krishnan",
-    status: "OUT_FOR_DELIVERY", total_amount: 205,
-    delivery_address: "TC 12/345, Near Panchayath Office, Thrissur",
-    otp: "7429",
-    created_at: new Date(Date.now() - 3600000).toISOString(),
-    items: [
-      { product_name: "Fresh Kappa (Tapioca)", quantity: 2, unit_price: 45 },
-      { product_name: "Coconut Ladoo", quantity: 1, unit_price: 120 },
-    ],
-  },
-  {
-    id: "ORD-3851", buyer_id: "buyer-1", seller_id: "seller-1",
-    seller_name: "Rajan Nair", buyer_name: "Meera Krishnan",
-    status: "COMPLETED", total_amount: 85,
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-    items: [{ product_name: "Kerala Banana Chips", quantity: 1, unit_price: 85 }],
-  },
-];
+const INIT_ORDERS: Order[] = [];
 
 // ─── Utils ────────────────────────────────────────────────────────────────────
 
@@ -180,9 +150,59 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number) {
   const a =
     Math.sin(dLat / 2) ** 2 +
     Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+async function checkShopNameAvailable(
+  shopName: string,
+  currentUserId?: string
+): Promise<boolean> {
+  const clean = shopName.trim().toLowerCase();
+  if (!clean) return false;
+
+  for (const p of Object.values(DEMO_PROFILES)) {
+    if (p.shop_name && p.shop_name.trim().toLowerCase() === clean && p.id !== currentUserId) {
+      return false;
+    }
+  }
+
+  try {
+    const snap = await getDocs(collection(db, "profiles"));
+    let available = true;
+    snap.forEach((d) => {
+      const p = d.data() as Profile;
+      if (p.id !== currentUserId && p.shop_name && p.shop_name.trim().toLowerCase() === clean) {
+        available = false;
+      }
+    });
+    return available;
+  } catch (err) {
+    console.warn("Error checking shop name uniqueness via Firebase:", err);
+    return true;
+  }
+}
+
+async function deductProductStock(items: OrderItem[]) {
+  for (const item of items) {
+    if (!item.product_id) continue;
+    try {
+      const pRef = doc(db, "products", item.product_id);
+      const snap = await getDoc(pRef);
+      if (snap.exists()) {
+        const pData = snap.data() as Product;
+        const currentQty = pData.stock_quantity ?? (pData.is_in_stock ? 10 : 0);
+        const newQty = Math.max(0, currentQty - item.quantity);
+        await updateDoc(pRef, {
+          stock_quantity: newQty,
+          is_in_stock: newQty > 0,
+        });
+      }
+    } catch (err) {
+      console.error(`Failed to deduct stock for product ${item.product_id}:`, err);
+    }
+  }
 }
 
 function timeAgo(iso: string) {
@@ -206,13 +226,23 @@ function initials(name: string) {
 
 const CAT_LABELS: Record<FilterCategory, string> = {
   ALL: "All",
-  FARM_FRESH: "Farm Fresh 🥦",
-  PALAHARANGAL: "Palaharangal 🥮",
-  LOCAL_KADA: "Local Kada 🛒",
-  HANDCRAFTED: "Handcrafted 🧶",
+  VEGETABLES_FRUITS: "Vegetables & Fruits 🥦",
+  HOMECOOKED_FOOD: "Homecooked Food 🍱",
+  CUSTOMISED_FOOD: "Customised Food 🎂",
+  CRAFT_ITEMS: "Craft Items 🧶",
+  STATIONARY: "Stationary ✏️",
+};
+
+export const SELLER_CATEGORY_CONFIG: Record<SellerCategory, { label: string; emoji: string }> = {
+  VEGETABLES_FRUITS: { label: "Vegetables / Fruits", emoji: "🥦" },
+  HOMECOOKED_FOOD: { label: "Homecooked food", emoji: "🍲" },
+  CUSTOMISED_FOOD: { label: "Customised food (cakes, custom orders)", emoji: "🎂" },
+  CRAFT_ITEMS: { label: "Craft items", emoji: "🎨" },
+  STATIONARY: { label: "Stationary", emoji: "📝" },
 };
 
 const STATUS_COLORS: Record<OrderStatus, string> = {
+  ORDER_REQUESTED: "bg-amber-100 text-amber-800 border-amber-300 font-bold",
   PENDING: "bg-amber-50 text-amber-700 border-amber-200",
   ACCEPTED: "bg-blue-50 text-blue-700 border-blue-200",
   READY: "bg-purple-50 text-purple-700 border-purple-200",
@@ -222,6 +252,7 @@ const STATUS_COLORS: Record<OrderStatus, string> = {
 };
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
+  ORDER_REQUESTED: "Order Requested - Waiting for confirmation ⏳",
   PENDING: "Pending",
   ACCEPTED: "Accepted",
   READY: "Ready",
@@ -243,9 +274,8 @@ function Skeleton({ className = "" }: { className?: string }) {
 function Toast({ message, type }: { message: string; type: "success" | "error" }) {
   return (
     <div
-      className={`px-5 py-3 rounded-2xl text-white text-sm font-medium shadow-lg ${
-        type === "success" ? "bg-[#2d5a27]" : "bg-[#dc2626]"
-      }`}
+      className={`px-5 py-3 rounded-2xl text-white text-sm font-medium shadow-lg ${type === "success" ? "bg-[#2d5a27]" : "bg-[#dc2626]"
+        }`}
       style={{ animation: "slideUp 0.25s ease-out" }}
     >
       {message}
@@ -570,6 +600,16 @@ function RegisterScreen({
   const [role, setRole] = useState<Role | null>(null);
   const [fetchingLocation, setFetchingLocation] = useState(false);
 
+  // Seller onboarding fields
+  const [shopName, setShopName] = useState("");
+  const [checkingShopName, setCheckingShopName] = useState(false);
+  const [isShopNameAvailable, setIsShopNameAvailable] = useState<boolean | null>(null);
+  const [locationAddress, setLocationAddress] = useState("");
+  const [selectedCategories, setSelectedCategories] = useState<SellerCategory[]>([
+    "VEGETABLES_FRUITS",
+  ]);
+  const [acceptanceMode, setAcceptanceMode] = useState<OrderAcceptanceMode>("DIRECT");
+
   const roles: { key: Role; emoji: string; title: string; desc: string }[] = [
     {
       key: "BUYER", emoji: "🛒", title: "Buyer",
@@ -585,58 +625,85 @@ function RegisterScreen({
     },
   ];
 
-  const handleSubmit = () => {
+  const handleShopNameInput = async (val: string) => {
+    setShopName(val);
+    const clean = val.trim();
+    if (!clean) {
+      setIsShopNameAvailable(null);
+      return;
+    }
+    setCheckingShopName(true);
+    const ok = await checkShopNameAvailable(clean);
+    setIsShopNameAvailable(ok);
+    setCheckingShopName(false);
+  };
+
+  const toggleCategory = (cat: SellerCategory) => {
+    setSelectedCategories((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
+  };
+
+  const handleSubmit = async () => {
     if (!name.trim()) { showToast("Enter your full name", "error"); return; }
     if (!role) { showToast("Select your role", "error"); return; }
-    
+
+    if (role === "SELLER") {
+      if (!shopName.trim()) {
+        showToast("Enter a unique shop name", "error");
+        return;
+      }
+      const available = await checkShopNameAvailable(shopName);
+      if (!available) {
+        showToast("Shop name is already taken! Choose a unique shop name.", "error");
+        return;
+      }
+      if (selectedCategories.length === 0) {
+        showToast("Select at least one product category", "error");
+        return;
+      }
+    }
+
     setFetchingLocation(true);
 
-    if (navigator.geolocation) {
-      showToast("Requesting device location...", "success");
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const profile: Profile = {
-            id: `${role.toLowerCase()}-${Date.now()}`,
-            phone: "new",
-            full_name: name.trim(),
-            role,
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-          };
-          setFetchingLocation(false);
-          showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
-          onRegister(profile);
-        },
-        (error) => {
-          console.warn("Geolocation failed or denied, using default Thrissur location:", error);
-          showToast("Location denied. Defaulting to Thrissur location.", "error");
-          const profile: Profile = {
-            id: `${role.toLowerCase()}-${Date.now()}`,
-            phone: "new",
-            full_name: name.trim(),
-            role,
-            latitude: DEMO_LAT,
-            longitude: DEMO_LNG,
-          };
-          setFetchingLocation(false);
-          showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
-          onRegister(profile);
-        },
-        { enableHighAccuracy: true, timeout: 6000 }
-      );
-    } else {
-      showToast("Geolocation not supported. Defaulting to Thrissur location.", "error");
+    const finishRegistration = (lat: number, lng: number) => {
       const profile: Profile = {
         id: `${role.toLowerCase()}-${Date.now()}`,
         phone: "new",
         full_name: name.trim(),
         role,
-        latitude: DEMO_LAT,
-        longitude: DEMO_LNG,
+        latitude: lat,
+        longitude: lng,
+        ...(role === "SELLER"
+          ? {
+            shop_name: shopName.trim(),
+            location_address: locationAddress.trim() || "Local Neighborhood",
+            seller_categories: selectedCategories,
+            order_acceptance_mode: acceptanceMode,
+          }
+          : {}),
       };
       setFetchingLocation(false);
       showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
       onRegister(profile);
+    };
+
+    if (navigator.geolocation) {
+      showToast("Requesting device location...", "success");
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          finishRegistration(position.coords.latitude, position.coords.longitude);
+        },
+        (error) => {
+          console.warn("Geolocation failed or denied, using default Thrissur location:", error);
+          showToast("Location denied. Defaulting to Thrissur location.", "error");
+          finishRegistration(DEMO_LAT, DEMO_LNG);
+        },
+        { enableHighAccuracy: true, timeout: 6000 }
+      );
+    } else {
+      showToast("Geolocation not supported. Defaulting to Thrissur location.", "error");
+      finishRegistration(DEMO_LAT, DEMO_LNG);
     }
   };
 
@@ -657,7 +724,7 @@ function RegisterScreen({
         <div className="w-10" />
       </div>
 
-      <div className="flex-1 px-5 py-4 overflow-y-auto space-y-4">
+      <div className="flex-1 px-5 py-4 overflow-y-auto space-y-5">
         <div>
           <h1 className="text-xl font-bold text-[#2a2a1a]">Join kavala</h1>
           <p className="text-[#5a5a4a] text-xs mt-0.5">Tell us about yourself</p>
@@ -708,13 +775,372 @@ function RegisterScreen({
           </div>
         </div>
 
+        {/* ─── Seller Onboarding Section ─── */}
+        {role === "SELLER" && (
+          <div className="bg-white rounded-2xl p-4 space-y-4 border border-[#e0d8c8] animate-fadeIn">
+            <div className="border-b border-[#e0d8c8] pb-2">
+              <h3 className="text-[#2d5a27] font-bold text-sm">🏪 Seller Shop Onboarding</h3>
+              <p className="text-[#5a5a4a] text-xs mt-0.5">Setup your unique store handle and order preferences</p>
+            </div>
+
+            {/* Unique Shop Name */}
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
+                Unique Shop Name (Store Handle)
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="e.g. Meera's Home Bakes"
+                  value={shopName}
+                  onChange={(e) => handleShopNameInput(e.target.value)}
+                  disabled={fetchingLocation}
+                  className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none focus:border-[#2d5a27]"
+                  style={{ border: "0.5px solid #e0d8c8" }}
+                />
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-xs">
+                {checkingShopName ? (
+                  <span className="text-amber-600 font-medium">Checking availability…</span>
+                ) : isShopNameAvailable === true ? (
+                  <span className="text-green-700 font-bold flex items-center gap-1">
+                    <Check size={13} /> Unique shop name available!
+                  </span>
+                ) : isShopNameAvailable === false ? (
+                  <span className="text-red-600 font-bold">
+                    ✗ Shop name already taken. Please choose another.
+                  </span>
+                ) : (
+                  <span className="text-[#5a5a4a]">System will check if store name is unique</span>
+                )}
+              </div>
+            </div>
+
+            {/* Location / Locality Address */}
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
+                Shop Location / Neighborhood
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. West Fort, Thrissur"
+                value={locationAddress}
+                onChange={(e) => setLocationAddress(e.target.value)}
+                disabled={fetchingLocation}
+                className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none"
+                style={{ border: "0.5px solid #e0d8c8" }}
+              />
+            </div>
+
+            {/* Product Categories Checklist */}
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1.5">
+                What type of products do you sell? (Checklist)
+              </label>
+              <div className="space-y-1.5">
+                {(
+                  Object.keys(SELLER_CATEGORY_CONFIG) as SellerCategory[]
+                ).map((catKey) => {
+                  const { label, emoji } = SELLER_CATEGORY_CONFIG[catKey];
+                  const selected = selectedCategories.includes(catKey);
+                  return (
+                    <button
+                      key={catKey}
+                      type="button"
+                      onClick={() => toggleCategory(catKey)}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all ${selected
+                          ? "bg-green-50 text-[#2d5a27] border-[#2d5a27]"
+                          : "bg-[#f5f0e8] text-[#5a5a4a] border-[#e0d8c8]"
+                        }`}
+                      style={{ border: selected ? "1.5px solid #2d5a27" : "0.5px solid #e0d8c8" }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>{emoji}</span>
+                        <span>{label}</span>
+                      </div>
+                      <div
+                        className={`w-4 h-4 rounded flex items-center justify-center ${selected ? "bg-[#2d5a27] text-white" : "border border-[#b0aa98]"
+                          }`}
+                      >
+                        {selected && <Check size={10} strokeWidth={3} />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Order Acceptance Mode */}
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1.5">
+                How should incoming orders be processed?
+              </label>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAcceptanceMode("DIRECT")}
+                  className={`p-3 rounded-xl text-left transition-all ${acceptanceMode === "DIRECT"
+                      ? "bg-green-50 border-2 border-[#2d5a27]"
+                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
+                    }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-[#2a2a1a]">
+                    <span>⚡ Direct Order Acceptance</span>
+                    {acceptanceMode === "DIRECT" && <Check size={12} className="text-[#2d5a27]" />}
+                  </div>
+                  <p className="text-[#5a5a4a] text-[11px] mt-0.5 leading-snug">
+                    Buyer clicks Buy Now and order is placed directly into your active order queue.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAcceptanceMode("PREBOOK")}
+                  className={`p-3 rounded-xl text-left transition-all ${acceptanceMode === "PREBOOK"
+                      ? "bg-amber-50 border-2 border-amber-600"
+                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
+                    }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-[#2a2a1a]">
+                    <span>⏳ Pre-Booking Approval Mode</span>
+                    {acceptanceMode === "PREBOOK" && <Check size={12} className="text-amber-600" />}
+                  </div>
+                  <p className="text-[#5a5a4a] text-[11px] mt-0.5 leading-snug">
+                    For homebaked cakes & custom food: Buyer end shows <b>"Order Requested - Waiting for confirmation"</b> until you approve.
+                  </p>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <button
           onClick={handleSubmit}
-          disabled={fetchingLocation}
+          disabled={fetchingLocation || (role === "SELLER" && isShopNameAvailable === false)}
           className="w-full h-12 bg-[#2d5a27] text-white font-bold rounded-full text-sm mt-2 disabled:opacity-60"
         >
           {fetchingLocation ? "Getting Location…" : "Join kavala"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Shop Modal (Profile & Reviews) ───────────────────────────────────────────
+
+function ShopModal({
+  seller,
+  user,
+  products,
+  reviews,
+  distKm,
+  addToCart,
+  onClose,
+  onAddReview,
+}: {
+  seller: Profile;
+  user: Profile | null;
+  products: Product[];
+  reviews: ShopReview[];
+  distKm: number;
+  addToCart: (p: Product) => void;
+  onClose: () => void;
+  onAddReview: (sellerId: string, rating: number, comment: string) => void;
+}) {
+  const [tab, setTab] = useState<"products" | "reviews">("products");
+  const [ratingInput, setRatingInput] = useState(5);
+  const [commentInput, setCommentInput] = useState("");
+
+  const shopProducts = products.filter((p) => p.seller_id === seller.id);
+  const shopReviews = reviews.filter((r) => r.seller_id === seller.id);
+
+  const avgRating =
+    shopReviews.length > 0
+      ? (shopReviews.reduce((sum, r) => sum + r.rating, 0) / shopReviews.length).toFixed(1)
+      : "New";
+
+  const handleReviewSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentInput.trim()) return;
+    onAddReview(seller.id, ratingInput, commentInput.trim());
+    setCommentInput("");
+  };
+
+  const distLabel =
+    distKm < 0.5
+      ? `${Math.round(distKm * 1000)}m away`
+      : `${distKm.toFixed(1)} km away`;
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/40 z-50 flex items-end"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white w-full rounded-t-3xl max-h-[92vh] overflow-y-auto flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div
+          className="sticky top-0 bg-white pt-4 pb-3 px-5 z-20"
+          style={{ borderBottom: "0.5px solid #e0d8c8" }}
+        >
+          <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-3" />
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-[#2d5a27] flex items-center justify-center text-white text-xl font-bold">
+                🏪
+              </div>
+              <div>
+                <h3 className="text-[#2a2a1a] font-bold text-lg leading-snug">
+                  {seller.shop_name || seller.full_name}
+                </h3>
+                <div className="text-[#5a5a4a] text-xs flex items-center gap-2 mt-0.5">
+                  <span>By {seller.full_name}</span>
+                  <span>·</span>
+                  <span className="flex items-center gap-1 font-semibold text-[#2d5a27]">
+                    <MapPin size={11} /> {distLabel}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <button onClick={onClose} className="p-1">
+              <X size={22} color="#5a5a4a" />
+            </button>
+          </div>
+
+          {/* Badges */}
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <div className="flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full text-xs font-bold">
+              <Star size={12} className="fill-amber-500 text-amber-500" />
+              <span>{avgRating} ({shopReviews.length} reviews)</span>
+            </div>
+            <span
+              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                seller.order_acceptance_mode === "PREBOOK"
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-green-100 text-[#2d5a27]"
+              }`}
+            >
+              {seller.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking Mode" : "⚡ Direct Orders"}
+            </span>
+            {seller.location_address && (
+              <span className="text-xs text-[#5a5a4a] bg-[#f5f0e8] px-2.5 py-0.5 rounded-full">
+                📍 {seller.location_address}
+              </span>
+            )}
+          </div>
+
+          {/* Tabs */}
+          <div className="flex mt-4 bg-[#f5f0e8] rounded-full p-1 border border-[#e0d8c8]">
+            <button
+              onClick={() => setTab("products")}
+              className={`flex-1 h-9 rounded-full text-xs font-bold transition-all ${
+                tab === "products" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
+              }`}
+            >
+              Products ({shopProducts.length})
+            </button>
+            <button
+              onClick={() => setTab("reviews")}
+              className={`flex-1 h-9 rounded-full text-xs font-bold transition-all ${
+                tab === "reviews" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
+              }`}
+            >
+              Reviews & Ratings ({shopReviews.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-4">
+          {tab === "products" && (
+            <>
+              {shopProducts.length === 0 ? (
+                <div className="text-center py-12 text-[#5a5a4a]">
+                  <div className="text-4xl mb-2">🧺</div>
+                  <p className="text-sm font-semibold">No products listed by this shop yet</p>
+                </div>
+              ) : (
+                shopProducts.map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    distKm={distKm}
+                    onAdd={() => addToCart(p)}
+                  />
+                ))
+              )}
+            </>
+          )}
+
+          {tab === "reviews" && (
+            <div className="space-y-5">
+              {/* Write Review Form */}
+              <form onSubmit={handleReviewSubmit} className="bg-[#f5f0e8] rounded-2xl p-4 border border-[#e0d8c8] space-y-3">
+                <div className="font-bold text-xs text-[#2a2a1a]">Write a Review for {seller.shop_name || seller.full_name}</div>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRatingInput(star)}
+                      className="p-1"
+                    >
+                      <Star
+                        size={22}
+                        className={star <= ratingInput ? "fill-amber-400 text-amber-400" : "text-gray-300"}
+                      />
+                    </button>
+                  ))}
+                  <span className="text-xs font-semibold text-[#5a5a4a] ml-2">{ratingInput} / 5 Stars</span>
+                </div>
+                <textarea
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
+                  placeholder="Share your experience with this shop…"
+                  className="w-full h-18 bg-white rounded-xl p-3 text-xs outline-none resize-none border border-[#e0d8c8]"
+                />
+                <button
+                  type="submit"
+                  disabled={!commentInput.trim()}
+                  className="w-full h-10 bg-[#2d5a27] text-white font-bold rounded-full text-xs disabled:opacity-50"
+                >
+                  Submit Review ⭐
+                </button>
+              </form>
+
+              {/* Reviews List */}
+              <div className="space-y-3">
+                <h4 className="font-bold text-xs text-[#2a2a1a] uppercase tracking-wide">Customer Reviews</h4>
+                {shopReviews.length === 0 ? (
+                  <div className="text-center py-8 text-[#5a5a4a] bg-white rounded-2xl p-4 border border-[#e0d8c8]">
+                    <div className="text-3xl mb-1">💬</div>
+                    <p className="text-xs font-medium">No reviews yet. Be the first to review this shop!</p>
+                  </div>
+                ) : (
+                  shopReviews.map((r) => (
+                    <div key={r.id} className="bg-white rounded-2xl p-4 border border-[#e0d8c8] space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-[#2a2a1a]">{r.buyer_name}</span>
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              size={12}
+                              className={s <= r.rating ? "fill-amber-400 text-amber-400" : "text-gray-200"}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#5a5a4a] leading-relaxed">{r.comment}</p>
+                      <span className="text-[10px] text-gray-400 block">{timeAgo(r.created_at)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -725,47 +1151,82 @@ function RegisterScreen({
 function BuyerHome({
   user,
   products,
+  sellers,
+  reviews,
   cartCount,
   addToCart,
   navigate,
   showToast,
   lang,
   setLang,
+  onAddReview,
 }: {
   user: Profile | null;
   products: Product[];
+  sellers: Profile[];
+  reviews: ShopReview[];
   cartCount: number;
   addToCart: (p: Product) => void;
   navigate: (s: Screen) => void;
   showToast: (m: string, t?: "success" | "error") => void;
   lang: "en" | "ml";
   setLang: (l: "en" | "ml") => void;
+  onAddReview: (sellerId: string, rating: number, comment: string) => void;
 }) {
   const [cat, setCat] = useState<FilterCategory>("ALL");
+  const [viewMode, setViewMode] = useState<"products" | "shops">("products");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedShop, setSelectedShop] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 900);
+    const t = setTimeout(() => setLoading(false), 800);
     return () => clearTimeout(t);
   }, []);
 
   const uLat = user?.latitude ?? DEMO_LAT;
   const uLng = user?.longitude ?? DEMO_LNG;
 
-  const visible = products.filter((p) => {
+  const visibleProducts = products.filter((p) => {
     const d = haversine(uLat, uLng, p.latitude, p.longitude);
-    return d <= 20 && (cat === "ALL" || p.category === cat);
+    const matchesDist = d <= 20;
+    const matchesCat = cat === "ALL" || p.category === cat;
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.seller_name.toLowerCase().includes(q);
+    return matchesDist && matchesCat && matchesSearch;
+  });
+
+  const nearbySellers = sellers.filter((s) => {
+    const sLat = s.latitude ?? DEMO_LAT;
+    const sLng = s.longitude ?? DEMO_LNG;
+    const d = haversine(uLat, uLng, sLat, sLng);
+    const matchesDist = d <= 20;
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      (s.shop_name && s.shop_name.toLowerCase().includes(q)) ||
+      s.full_name.toLowerCase().includes(q) ||
+      (s.location_address && s.location_address.toLowerCase().includes(q));
+    return matchesDist && matchesSearch;
   });
 
   const cats: FilterCategory[] = [
-    "ALL", "FARM_FRESH", "PALAHARANGAL", "LOCAL_KADA", "HANDCRAFTED",
+    "ALL",
+    "VEGETABLES_FRUITS",
+    "HOMECOOKED_FOOD",
+    "CUSTOMISED_FOOD",
+    "CRAFT_ITEMS",
+    "STATIONARY",
   ];
 
   return (
     <div className="min-h-screen bg-[#f5f0e8] pb-20" style={{ fontFamily: "Inter, sans-serif" }}>
       {/* Sticky header */}
       <div
-        className="sticky top-0 bg-white z-30 px-4 py-3"
+        className="sticky top-0 bg-white z-30 px-4 pt-3 pb-2 space-y-2.5"
         style={{ borderBottom: "0.5px solid #e0d8c8" }}
       >
         <div className="flex items-center justify-between">
@@ -773,7 +1234,7 @@ function BuyerHome({
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
               <MapPin size={11} color="#5a5a4a" />
-              <span>Thrissur, Kerala</span>
+              <span>Thrissur (20 km)</span>
             </div>
             <button
               onClick={() => setLang(lang === "en" ? "ml" : "en")}
@@ -784,58 +1245,184 @@ function BuyerHome({
             </button>
           </div>
         </div>
-      </div>
 
-      {/* Category pills */}
-      <div className="px-4 pt-4 pb-2">
-        <div
-          className="flex gap-2 overflow-x-auto pb-1"
-          style={{ scrollbarWidth: "none", msOverflowStyle: "none" } as React.CSSProperties}
-        >
-          {cats.map((c) => (
+        {/* Search Bar for unique shop name / handle or product */}
+        <div className="relative">
+          <Search size={16} className="absolute left-3.5 top-3 text-[#5a5a4a]" />
+          <input
+            type="text"
+            placeholder="Search unique shop name, handle or product..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-10 bg-[#f5f0e8] rounded-full pl-9 pr-9 text-xs text-[#2a2a1a] outline-none border border-[#e0d8c8] focus:border-[#2d5a27]"
+          />
+          {searchQuery && (
             <button
-              key={c}
-              onClick={() => setCat(c)}
-              className={`flex-shrink-0 h-11 px-4 rounded-full text-sm font-medium transition-colors ${
-                cat === c
-                  ? "bg-[#2d5a27] text-white"
-                  : "bg-white text-[#2d5a27]"
-              }`}
-              style={{
-                border: cat === c ? "0.5px solid #2d5a27" : "0.5px solid #2d5a27",
-              }}
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-2.5 w-5 h-5 flex items-center justify-center rounded-full bg-gray-200"
             >
-              {CAT_LABELS[c]}
+              <X size={12} color="#5a5a4a" />
             </button>
-          ))}
+          )}
+        </div>
+
+        {/* View Mode Selector: Products vs Shops */}
+        <div className="flex bg-[#f5f0e8] rounded-full p-0.5 border border-[#e0d8c8]">
+          <button
+            onClick={() => setViewMode("products")}
+            className={`flex-1 h-8 rounded-full text-xs font-bold transition-all ${
+              viewMode === "products" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
+            }`}
+          >
+            Nearby Products ({visibleProducts.length})
+          </button>
+          <button
+            onClick={() => setViewMode("shops")}
+            className={`flex-1 h-8 rounded-full text-xs font-bold transition-all ${
+              viewMode === "shops" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
+            }`}
+          >
+            🏪 Shops ({nearbySellers.length})
+          </button>
         </div>
       </div>
 
-      {/* Products */}
+      {/* Category pills if in products mode */}
+      {viewMode === "products" && (
+        <div className="px-4 pt-3 pb-1">
+          <div
+            className="flex gap-2 overflow-x-auto pb-1"
+            style={{ scrollbarWidth: "none", msOverflowStyle: "none" } as React.CSSProperties}
+          >
+            {cats.map((c) => (
+              <button
+                key={c}
+                onClick={() => setCat(c)}
+                className={`flex-shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold transition-colors ${
+                  cat === c
+                    ? "bg-[#2d5a27] text-white"
+                    : "bg-white text-[#2d5a27]"
+                }`}
+                style={{
+                  border: "0.5px solid #2d5a27",
+                }}
+              >
+                {CAT_LABELS[c]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Content */}
       <div className="px-4 space-y-4 pt-2">
         {loading ? (
           <>
             <ProductCardSkeleton />
             <ProductCardSkeleton />
           </>
-        ) : visible.length === 0 ? (
-          <div className="flex flex-col items-center py-16 text-center">
-            <span className="text-5xl mb-4">🌾</span>
-            <p className="text-[#2a2a1a] font-semibold text-base">No sellers nearby yet</p>
-            <p className="text-[#5a5a4a] text-sm mt-1">Check back soon!</p>
-          </div>
+        ) : viewMode === "products" ? (
+          visibleProducts.length === 0 ? (
+            <div className="flex flex-col items-center py-16 text-center">
+              <span className="text-5xl mb-4">🌾</span>
+              <p className="text-[#2a2a1a] font-semibold text-base">No products matching your search nearby</p>
+              <p className="text-[#5a5a4a] text-xs mt-1">Try searching for a unique shop name or another category!</p>
+            </div>
+          ) : (
+            visibleProducts.map((p) => {
+              const d = haversine(uLat, uLng, p.latitude, p.longitude);
+              const sellerObj = sellers.find((s) => s.id === p.seller_id);
+              return (
+                <div key={p.id} className="relative">
+                  <ProductCard
+                    product={p}
+                    distKm={d}
+                    onAdd={() => addToCart(p)}
+                  />
+                  {sellerObj && (
+                    <button
+                      onClick={() => setSelectedShop(sellerObj)}
+                      className="mt-1 text-xs font-semibold text-[#2d5a27] underline flex items-center gap-1"
+                    >
+                      <Store size={12} /> View Shop ({sellerObj.shop_name || sellerObj.full_name}) & Reviews
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )
         ) : (
-          visible.map((p) => {
-            const d = haversine(uLat, uLng, p.latitude, p.longitude);
-            return (
-              <ProductCard
-                key={p.id}
-                product={p}
-                distKm={d}
-                onAdd={() => addToCart(p)}
-              />
-            );
-          })
+          /* Shops View */
+          nearbySellers.length === 0 ? (
+            <div className="flex flex-col items-center py-16 text-center">
+              <span className="text-5xl mb-4">🏪</span>
+              <p className="text-[#2a2a1a] font-semibold text-base">No shops found within 20 km</p>
+              <p className="text-[#5a5a4a] text-xs mt-1">Check back soon as new local sellers join Kavala!</p>
+            </div>
+          ) : (
+            nearbySellers.map((seller) => {
+              const sLat = seller.latitude ?? DEMO_LAT;
+              const sLng = seller.longitude ?? DEMO_LNG;
+              const d = haversine(uLat, uLng, sLat, sLng);
+              const shopRevs = reviews.filter((r) => r.seller_id === seller.id);
+              const avgR =
+                shopRevs.length > 0
+                  ? (shopRevs.reduce((sum, r) => sum + r.rating, 0) / shopRevs.length).toFixed(1)
+                  : "New";
+
+              const shopItemCount = products.filter((p) => p.seller_id === seller.id).length;
+
+              return (
+                <div
+                  key={seller.id}
+                  className="bg-white rounded-2xl p-4 space-y-3 border border-[#e0d8c8]"
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-[#2d5a27] flex items-center justify-center text-white text-xl font-bold">
+                        🏪
+                      </div>
+                      <div>
+                        <div className="font-bold text-sm text-[#2a2a1a]">
+                          {seller.shop_name || seller.full_name}
+                        </div>
+                        <div className="text-xs text-[#5a5a4a] mt-0.5">
+                          Owner: {seller.full_name} · {seller.location_address || "Local area"}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full text-xs font-bold">
+                      <Star size={11} className="fill-amber-400 text-amber-400" />
+                      <span>{avgR}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between text-xs pt-1 border-t border-[#f0eafe]">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#5a5a4a]">📍 {d.toFixed(1)} km away</span>
+                      <span className="text-[#2d5a27] font-semibold">📦 {shopItemCount} items</span>
+                    </div>
+                    <span
+                      className={`font-semibold px-2 py-0.5 rounded-full text-[10px] ${
+                        seller.order_acceptance_mode === "PREBOOK"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-green-100 text-[#2d5a27]"
+                      }`}
+                    >
+                      {seller.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking" : "⚡ Direct Orders"}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => setSelectedShop(seller)}
+                    className="w-full h-10 bg-[#2d5a27] text-white font-bold rounded-full text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Store size={14} /> View Shop, Products & Reviews ({shopRevs.length}) →
+                  </button>
+                </div>
+              );
+            })
+          )
         )}
       </div>
 
@@ -859,6 +1446,25 @@ function BuyerHome({
             Join as Volunteer 🛵
           </button>
         </div>
+      )}
+
+      {/* Selected Shop Modal */}
+      {selectedShop && (
+        <ShopModal
+          seller={selectedShop}
+          user={user}
+          products={products}
+          reviews={reviews}
+          distKm={haversine(
+            uLat,
+            uLng,
+            selectedShop.latitude ?? DEMO_LAT,
+            selectedShop.longitude ?? DEMO_LNG
+          )}
+          addToCart={addToCart}
+          onClose={() => setSelectedShop(null)}
+          onAddReview={onAddReview}
+        />
       )}
 
       <BottomNav active="home" cartCount={cartCount} navigate={navigate} />
@@ -894,6 +1500,8 @@ function ProductCard({
       ? `${Math.round(distKm * 1000)}m away`
       : `${distKm.toFixed(1)} km away`;
 
+  const available = product.is_in_stock && (product.stock_quantity === undefined || product.stock_quantity > 0);
+
   return (
     <div className="bg-white rounded-2xl overflow-hidden" style={{ border: "0.5px solid #e0d8c8" }}>
       <div className="relative h-40 bg-[#e8d5b0]">
@@ -907,13 +1515,16 @@ function ProductCard({
           <div className="w-full h-full flex items-center justify-center text-4xl">🛒</div>
         )}
         <span
-          className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-            product.is_in_stock
+          className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-xs font-semibold ${available
               ? "bg-[#2d5a27] text-white"
-              : "bg-gray-500 text-white"
-          }`}
+              : "bg-red-600 text-white"
+            }`}
         >
-          {product.is_in_stock ? "In Stock" : "Out of Stock"}
+          {available
+            ? product.stock_quantity !== undefined
+              ? `In Stock (${product.stock_quantity} left)`
+              : "In Stock"
+            : "Out of Stock"}
         </span>
       </div>
       <div className="p-4">
@@ -924,10 +1535,10 @@ function ProductCard({
         </div>
         <button
           onClick={onAdd}
-          disabled={!product.is_in_stock}
+          disabled={!available}
           className="w-full h-12 bg-[#2d5a27] text-white font-semibold rounded-full text-sm disabled:opacity-40 transition-opacity"
         >
-          {product.is_in_stock ? "Add to Sanchi" : "Out of Stock"}
+          {available ? "Add to Sanchi" : "Out of Stock"}
         </button>
       </div>
     </div>
@@ -1243,6 +1854,18 @@ function OrderTrackCard({ order }: { order: Order }) {
       <div className="text-[#5a5a4a] text-xs">
         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
       </div>
+
+      {order.status === "ORDER_REQUESTED" && (
+        <div className="bg-amber-50 rounded-xl p-3 text-xs text-amber-800 border border-amber-200 mt-2">
+          <div className="font-bold flex items-center gap-1.5">
+            <span>⏳ Order Requested — Waiting for confirmation</span>
+          </div>
+          <p className="mt-1 text-[11px] text-amber-700 leading-relaxed">
+            This seller requires pre-booking (e.g. for custom food/cakes). Your request has been sent and is awaiting seller approval.
+          </p>
+        </div>
+      )}
+
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
         {showOtp && order.otp && (
@@ -1285,8 +1908,10 @@ function SellerDashboard({
   const [addOpen, setAddOpen] = useState(false);
 
   const pending = orders.filter((o) =>
-    ["PENDING", "ACCEPTED"].includes(o.status)
+    ["PENDING", "ACCEPTED", "ORDER_REQUESTED"].includes(o.status)
   ).length;
+
+  const requestedOrders = orders.filter((o) => o.status === "ORDER_REQUESTED");
 
   return (
     <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
@@ -1295,7 +1920,7 @@ function SellerDashboard({
         className="bg-white px-4 pt-12 pb-4"
         style={{ borderBottom: "0.5px solid #e0d8c8" }}
       >
-        <div className="flex items-start justify-between mb-4">
+        <div className="flex items-start justify-between mb-3">
           <div className="flex items-center gap-3">
             <div className="w-14 h-14 rounded-full bg-[#2d5a27] flex items-center justify-center flex-shrink-0">
               <span className="text-white text-lg font-bold">
@@ -1304,16 +1929,42 @@ function SellerDashboard({
             </div>
             <div>
               <div className="text-[#2a2a1a] font-bold text-base">{user?.full_name}</div>
+              {user?.shop_name && (
+                <div className="text-[#2d5a27] text-xs font-bold mt-0.5">
+                  🏪 {user.shop_name}
+                </div>
+              )}
               <div className="text-[#5a5a4a] text-xs">+91 {user?.phone}</div>
-              <div className="mt-1.5 inline-flex items-center gap-1.5 bg-green-50 rounded-full px-2.5 py-0.5" style={{ border: "0.5px solid #bbf7d0" }}>
-                <div className="w-1.5 h-1.5 bg-[#2d5a27] rounded-full" />
-                <span className="text-[#2d5a27] text-xs font-semibold">Active</span>
-              </div>
             </div>
           </div>
           <button onClick={onLogout} className="text-[#5a5a4a] text-xs mt-1 px-3 py-1.5 rounded-full" style={{ border: "0.5px solid #e0d8c8" }}>
             Sign out
           </button>
+        </div>
+
+        {/* Shop onboarding badges */}
+        <div className="bg-[#f5f0e8] rounded-xl p-3 mb-4 space-y-1.5 border border-[#e0d8c8]">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#5a5a4a] font-medium">Order Mode:</span>
+            <span className={`font-bold px-2 py-0.5 rounded-full text-[11px] ${user?.order_acceptance_mode === "PREBOOK"
+                ? "bg-amber-100 text-amber-800"
+                : "bg-green-100 text-[#2d5a27]"
+              }`}>
+              {user?.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking Manual Confirmation" : "⚡ Direct Order Acceptance"}
+            </span>
+          </div>
+          {user?.seller_categories && user.seller_categories.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1">
+              {user.seller_categories.map((catKey) => {
+                const cfg = SELLER_CATEGORY_CONFIG[catKey];
+                return (
+                  <span key={catKey} className="bg-white text-[#2a2a1a] text-[10px] font-semibold px-2 py-0.5 rounded-md border border-[#e0d8c8]">
+                    {cfg?.emoji} {cfg?.label}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Stats */}
@@ -1334,9 +1985,8 @@ function SellerDashboard({
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`flex-1 h-9 rounded-full text-sm font-semibold transition-colors ${
-                tab === t ? "bg-white text-[#2a2a1a]" : "text-[#5a5a4a]"
-              }`}
+              className={`flex-1 h-9 rounded-full text-sm font-semibold transition-colors ${tab === t ? "bg-white text-[#2a2a1a]" : "text-[#5a5a4a]"
+                }`}
             >
               {t === "products" ? `Products (${products.length})` : `Orders (${orders.length})`}
             </button>
@@ -1362,22 +2012,60 @@ function SellerDashboard({
         )}
         {tab === "orders" && (
           <>
+            {requestedOrders.length > 0 && (
+              <div className="bg-amber-50 rounded-2xl p-4 border border-amber-300 mb-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                    ⏳ Pre-Booking Requests ({requestedOrders.length})
+                  </span>
+                  <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded-full">
+                    Approval Required
+                  </span>
+                </div>
+                <p className="text-xs text-amber-800">
+                  The following orders were requested for pre-booking. Please accept or decline:
+                </p>
+                <div className="space-y-2">
+                  {requestedOrders.map((o) => (
+                    <SellerOrderCard
+                      key={o.id}
+                      order={o}
+                      onAcceptRequest={() => {
+                        onUpdateOrderStatus(o.id, "ACCEPTED");
+                        showToast("Pre-booking request accepted! Buyer notified.", "success");
+                      }}
+                      onDeclineRequest={() => {
+                        onUpdateOrderStatus(o.id, "CANCELLED");
+                        showToast("Order request declined.", "error");
+                      }}
+                      onMarkReady={() => {
+                        onUpdateOrderStatus(o.id, "READY");
+                        showToast("Marked as Ready! Volunteers notified.");
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {orders.length === 0 ? (
               <div className="text-center py-14">
                 <div className="text-4xl mb-3">📦</div>
                 <p className="text-[#5a5a4a] text-sm">No orders yet</p>
               </div>
             ) : (
-              orders.map((o) => (
-                <SellerOrderCard
-                  key={o.id}
-                  order={o}
-                  onMarkReady={() => {
-                    onUpdateOrderStatus(o.id, "READY");
-                    showToast("Marked as Ready! Volunteers notified.");
-                  }}
-                />
-              ))
+              orders
+                .filter((o) => o.status !== "ORDER_REQUESTED")
+                .map((o) => (
+                  <SellerOrderCard
+                    key={o.id}
+                    order={o}
+                    onMarkReady={() => {
+                      onUpdateOrderStatus(o.id, "READY");
+                      showToast("Marked as Ready! Volunteers notified.");
+                    }}
+                  />
+                ))
             )}
           </>
         )}
@@ -1406,6 +2094,8 @@ function SellerProductRow({
   product: Product;
   onToggle: () => void;
 }) {
+  const isAvailable = product.is_in_stock && (product.stock_quantity === undefined || product.stock_quantity > 0);
+
   return (
     <div
       className="bg-white rounded-2xl p-3 flex items-center gap-3"
@@ -1421,20 +2111,24 @@ function SellerProductRow({
       <div className="flex-1 min-w-0">
         <div className="text-[#2a2a1a] font-medium text-sm truncate">{product.name}</div>
         <div className="text-[#5a5a4a] text-xs mt-0.5">{CAT_LABELS[product.category]}</div>
-        <div className="text-[#2d5a27] font-bold text-sm mt-0.5">₹{product.price}</div>
+        <div className="flex items-center gap-2 mt-0.5">
+          <span className="text-[#2d5a27] font-bold text-sm">₹{product.price}</span>
+          <span className="text-[#5a5a4a] text-xs font-medium">
+            ({product.stock_quantity !== undefined ? `${product.stock_quantity} available` : isAvailable ? "In stock" : "0 available"})
+          </span>
+        </div>
       </div>
       <button
         onClick={onToggle}
-        className={`flex-shrink-0 h-11 px-4 rounded-full text-xs font-semibold transition-colors ${
-          product.is_in_stock
+        className={`flex-shrink-0 h-11 px-4 rounded-full text-xs font-semibold transition-colors ${isAvailable
             ? "bg-green-50 text-[#2d5a27]"
             : "bg-red-50 text-red-600"
-        }`}
+          }`}
         style={{
-          border: product.is_in_stock ? "0.5px solid #bbf7d0" : "0.5px solid #fecaca",
+          border: isAvailable ? "0.5px solid #bbf7d0" : "0.5px solid #fecaca",
         }}
       >
-        {product.is_in_stock ? "In Stock" : "Out of Stock"}
+        {isAvailable ? "In Stock" : "Out of Stock"}
       </button>
     </div>
   );
@@ -1443,9 +2137,13 @@ function SellerProductRow({
 function SellerOrderCard({
   order,
   onMarkReady,
+  onAcceptRequest,
+  onDeclineRequest,
 }: {
   order: Order;
   onMarkReady: () => void;
+  onAcceptRequest?: () => void;
+  onDeclineRequest?: () => void;
 }) {
   return (
     <div
@@ -1470,6 +2168,22 @@ function SellerOrderCard({
       </div>
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+        {order.status === "ORDER_REQUESTED" && onAcceptRequest && onDeclineRequest && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onDeclineRequest}
+              className="h-9 px-3 text-red-600 bg-red-50 rounded-full text-xs font-semibold border border-red-200"
+            >
+              Decline
+            </button>
+            <button
+              onClick={onAcceptRequest}
+              className="h-9 px-4 bg-[#2d5a27] text-white rounded-full text-xs font-semibold"
+            >
+              Accept Request
+            </button>
+          </div>
+        )}
         {order.status === "ACCEPTED" && (
           <button
             onClick={onMarkReady}
@@ -1482,7 +2196,6 @@ function SellerOrderCard({
     </div>
   );
 }
-
 function AddProductSheet({
   user,
   onClose,
@@ -1496,13 +2209,18 @@ function AddProductSheet({
 }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
-  const [cat, setCat] = useState<ProductCategory>("FARM_FRESH");
+  const [stockQty, setStockQty] = useState("10");
+  const [cat, setCat] = useState<ProductCategory>("VEGETABLES_FRUITS");
   const [desc, setDesc] = useState("");
   const [inStock, setInStock] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const cats: ProductCategory[] = [
-    "FARM_FRESH", "PALAHARANGAL", "LOCAL_KADA", "HANDCRAFTED",
+    "VEGETABLES_FRUITS",
+    "HOMECOOKED_FOOD",
+    "CUSTOMISED_FOOD",
+    "CRAFT_ITEMS",
+    "STATIONARY",
   ];
 
   const handleSave = () => {
@@ -1511,6 +2229,11 @@ function AddProductSheet({
       showToast("Enter valid price", "error");
       return;
     }
+    if (stockQty === "" || isNaN(Number(stockQty)) || Number(stockQty) < 0) {
+      showToast("Enter valid quantity available", "error");
+      return;
+    }
+    const qty = Math.max(0, Number(stockQty));
     setSaving(true);
     setTimeout(() => {
       const p: Product = {
@@ -1521,7 +2244,8 @@ function AddProductSheet({
         description: desc.trim() || undefined,
         price: Number(price),
         category: cat,
-        is_in_stock: inStock,
+        stock_quantity: qty,
+        is_in_stock: qty > 0 && inStock,
         latitude: user?.latitude ?? DEMO_LAT,
         longitude: user?.longitude ?? DEMO_LNG,
       };
@@ -1573,17 +2297,31 @@ function AddProductSheet({
             />
           </div>
 
-          <div>
-            <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">Price (₹)</label>
-            <input
-              type="number"
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              placeholder="0"
-              className="w-full h-12 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none"
-              style={{ border: "0.5px solid #e0d8c8" }}
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">Price (₹)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="0"
+                className="w-full h-12 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none"
+                style={{ border: "0.5px solid #e0d8c8" }}
+              />
+            </div>
+            <div>
+              <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">Quantity Available</label>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={stockQty}
+                onChange={(e) => setStockQty(e.target.value)}
+                placeholder="10"
+                className="w-full h-12 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none font-semibold text-[#2d5a27]"
+                style={{ border: "0.5px solid #e0d8c8" }}
+              />
+            </div>
           </div>
 
           <div>
@@ -1593,9 +2331,8 @@ function AddProductSheet({
                 <button
                   key={c}
                   onClick={() => setCat(c)}
-                  className={`h-9 px-3 rounded-full text-xs font-semibold transition-colors ${
-                    cat === c ? "bg-[#2d5a27] text-white" : "bg-white text-[#2d5a27]"
-                  }`}
+                  className={`h-9 px-3 rounded-full text-xs font-semibold transition-colors ${cat === c ? "bg-[#2d5a27] text-white" : "bg-white text-[#2d5a27]"
+                    }`}
                   style={{ border: "0.5px solid #2d5a27" }}
                 >
                   {CAT_LABELS[c]}
@@ -1624,14 +2361,12 @@ function AddProductSheet({
             </div>
             <button
               onClick={() => setInStock(!inStock)}
-              className={`relative w-14 h-8 rounded-full transition-colors ${
-                inStock ? "bg-[#2d5a27]" : "bg-[#c8c4b8]"
-              }`}
+              className={`relative w-14 h-8 rounded-full transition-colors ${inStock ? "bg-[#2d5a27]" : "bg-[#c8c4b8]"
+                }`}
             >
               <div
-                className={`absolute top-1 w-6 h-6 bg-white rounded-full shadow transition-transform ${
-                  inStock ? "translate-x-7" : "translate-x-1"
-                }`}
+                className={`absolute top-1 w-6 h-6 bg-white rounded-full shadow transition-transform ${inStock ? "translate-x-7" : "translate-x-1"
+                  }`}
               />
             </button>
           </div>
@@ -1806,11 +2541,10 @@ function VolunteerDashboard({
         {/* Active toggle */}
         <button
           onClick={toggleActive}
-          className={`w-full h-14 rounded-full font-bold text-base flex items-center justify-center gap-3 transition-all ${
-            active
+          className={`w-full h-14 rounded-full font-bold text-base flex items-center justify-center gap-3 transition-all ${active
               ? "bg-[#2d5a27] text-white"
               : "bg-white text-[#5a5a4a]"
-          }`}
+            }`}
           style={{
             border: active ? "none" : "0.5px solid #e0d8c8",
           }}
@@ -1935,6 +2669,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("login");
   const [user, setUser] = useState<Profile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [sellers, setSellers] = useState<Profile[]>([]);
+  const [reviews, setReviews] = useState<ShopReview[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -1996,23 +2732,67 @@ export default function App() {
         list.push({ id: d.id, ...d.data() } as Product);
       });
 
-      // Auto-seed default products if database is empty
-      if (list.length === 0) {
-        try {
-          for (const p of INIT_PRODUCTS) {
-            await addDoc(collection(db, "products"), p);
-          }
-        } catch (err) {
-          console.error("Error auto-seeding products:", err);
-        }
-      } else {
-        setProducts(list);
-      }
+      setProducts(list);
     }, (err) => {
       console.error("Error syncing products:", err);
     });
     return () => unsubscribe();
   }, []);
+
+  // Sync sellers in real-time
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "profiles"), (snapshot) => {
+      const list: Profile[] = [];
+      snapshot.forEach((d) => {
+        const p = { id: d.id, ...d.data() } as Profile;
+        if (p.role === "SELLER") list.push(p);
+      });
+      setSellers(list);
+    }, (err) => {
+      console.error("Error syncing sellers:", err);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Sync reviews in real-time
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "reviews"), (snapshot) => {
+      const list: ShopReview[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as ShopReview);
+      });
+      list.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      setReviews(list);
+    }, (err) => {
+      console.error("Error syncing reviews:", err);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleAddReview = useCallback(
+    async (sellerId: string, rating: number, comment: string) => {
+      if (!user) {
+        showToast("Please log in to submit a review", "error");
+        return;
+      }
+      const newReview: ShopReview = {
+        id: `rev-${Date.now()}`,
+        seller_id: sellerId,
+        buyer_id: user.id,
+        buyer_name: user.full_name || "Buyer",
+        rating,
+        comment: comment.trim(),
+        created_at: new Date().toISOString(),
+      };
+      try {
+        await addDoc(collection(db, "reviews"), newReview);
+        showToast("Review submitted successfully! ⭐", "success");
+      } catch (err: any) {
+        showToast("Failed to submit review: " + err.message, "error");
+      }
+    },
+    [user, showToast]
+  );
 
   // Sync orders in real-time
   useEffect(() => {
@@ -2035,7 +2815,7 @@ export default function App() {
     try {
       const saved = localStorage.getItem("kavala-cart");
       if (saved) setCart(JSON.parse(saved));
-    } catch {}
+    } catch { }
   }, []);
   useEffect(() => {
     localStorage.setItem("kavala-cart", JSON.stringify(cart));
@@ -2080,13 +2860,22 @@ export default function App() {
 
   const addToCart = useCallback(
     (product: Product) => {
-      if (!product.is_in_stock) return;
+      const isAvail = product.is_in_stock && (product.stock_quantity === undefined || product.stock_quantity > 0);
+      if (!isAvail) {
+        showToast(`${product.name} is Out of Stock!`, "error");
+        return;
+      }
       if (cart.length > 0 && cart[0].sellerId !== product.seller_id) {
         setClearModal(product);
         return;
       }
+      const existing = cart.find((i) => i.productId === product.id);
+      const existingQty = existing ? existing.quantity : 0;
+      if (product.stock_quantity !== undefined && existingQty + 1 > product.stock_quantity) {
+        showToast(`Only ${product.stock_quantity} available in stock!`, "error");
+        return;
+      }
       setCart((prev) => {
-        const existing = prev.find((i) => i.productId === product.id);
         if (existing) {
           return prev.map((i) =>
             i.productId === product.id ? { ...i, quantity: i.quantity + 1 } : i
@@ -2123,20 +2912,45 @@ export default function App() {
   const handlePlaceOrder = useCallback(
     async (address: string) => {
       if (!user || cart.length === 0) return;
+      const sellerId = cart[0].sellerId;
+      let initialStatus: OrderStatus = "PENDING";
+
+      try {
+        const sellerDoc = await getDoc(doc(db, "profiles", sellerId));
+        if (sellerDoc.exists()) {
+          const sProf = sellerDoc.data() as Profile;
+          if (sProf.order_acceptance_mode === "PREBOOK") {
+            initialStatus = "ORDER_REQUESTED";
+          }
+        } else {
+          const demoSeller = Object.values(DEMO_PROFILES).find((p) => p.id === sellerId);
+          if (demoSeller?.order_acceptance_mode === "PREBOOK") {
+            initialStatus = "ORDER_REQUESTED";
+          }
+        }
+      } catch (e) {
+        console.warn("Could not fetch seller profile mode, checking demo fallback:", e);
+        const demoSeller = Object.values(DEMO_PROFILES).find((p) => p.id === sellerId);
+        if (demoSeller?.order_acceptance_mode === "PREBOOK") {
+          initialStatus = "ORDER_REQUESTED";
+        }
+      }
+
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const id = `ORD-${otp}`;
       const order: Order = {
         id,
         buyer_id: user.id,
-        seller_id: cart[0].sellerId,
+        seller_id: sellerId,
         seller_name: cart[0].sellerName,
         buyer_name: user.full_name,
-        status: "PENDING",
+        status: initialStatus,
         total_amount: cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0),
         delivery_address: address,
         otp,
         created_at: new Date().toISOString(),
         items: cart.map((i) => ({
+          product_id: i.productId,
           product_name: i.productName,
           quantity: i.quantity,
           unit_price: i.unitPrice,
@@ -2145,7 +2959,12 @@ export default function App() {
       try {
         await setDoc(doc(db, "orders", id), order);
         setCart([]);
-        showToast(`Order ${id} placed!`);
+        if (initialStatus === "ORDER_REQUESTED") {
+          showToast(`Order request ${id} sent! Waiting for seller confirmation.`, "success");
+        } else {
+          await deductProductStock(order.items);
+          showToast(`Order ${id} placed successfully! Stock updated.`, "success");
+        }
         navigate("profile");
       } catch (err: any) {
         showToast("Failed to place order: " + err.message, "error");
@@ -2191,8 +3010,11 @@ export default function App() {
         <BuyerHome
           {...sharedProps}
           products={products}
+          sellers={sellers}
+          reviews={reviews}
           cartCount={cartCount}
           addToCart={addToCart}
+          onAddReview={handleAddReview}
         />
       )}
       {screen === "sanchi" && (
@@ -2244,8 +3066,14 @@ export default function App() {
           }}
           onUpdateOrderStatus={async (id, s) => {
             try {
+              const targetOrder = orders.find((o) => o.id === id);
               await updateDoc(doc(db, "orders", id), { status: s });
-              showToast(`Order status updated to ${s}!`, "success");
+              if (s === "ACCEPTED" && targetOrder) {
+                await deductProductStock(targetOrder.items);
+                showToast("Order accepted & stock updated!", "success");
+              } else {
+                showToast(`Order status updated to ${s}!`, "success");
+              }
             } catch (err: any) {
               showToast("Failed to update order status: " + err.message, "error");
             }
