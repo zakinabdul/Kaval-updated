@@ -451,13 +451,27 @@ function LoginScreen({
     return () => clearTimeout(t);
   }, [countdown]);
 
-  useEffect(() => {
-    if (!window.recaptchaVerifier) {
-      window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
-        size: "invisible",
-      });
+  const getRecaptchaVerifier = () => {
+    if (window.recaptchaVerifier) {
+      try {
+        window.recaptchaVerifier.clear();
+      } catch (e) {
+        console.warn("Clearing existing recaptcha verifier:", e);
+      }
+      window.recaptchaVerifier = null;
     }
-  }, []);
+    window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+      size: "invisible",
+      callback: () => {},
+      "expired-callback": () => {
+        if (window.recaptchaVerifier) {
+          try { window.recaptchaVerifier.clear(); } catch (e) {}
+          window.recaptchaVerifier = null;
+        }
+      },
+    });
+    return window.recaptchaVerifier;
+  };
 
   const handleGetOtp = async () => {
     const clean = phone.replace(/\D/g, "");
@@ -467,7 +481,7 @@ function LoginScreen({
     }
     setLoading(true);
     try {
-      const appVerifier = window.recaptchaVerifier;
+      const appVerifier = getRecaptchaVerifier();
       const formattedNumber = `+91${clean}`;
       const confirmation = await signInWithPhoneNumber(auth, formattedNumber, appVerifier);
       setConfirmResult(confirmation);
@@ -476,6 +490,10 @@ function LoginScreen({
       showToast("OTP sent successfully!");
     } catch (error: any) {
       console.error("Error sending OTP:", error);
+      if (window.recaptchaVerifier) {
+        try { window.recaptchaVerifier.clear(); } catch (e) {}
+        window.recaptchaVerifier = null;
+      }
       showToast("Failed to send OTP. " + (error.message || ""), "error");
     } finally {
       setLoading(false);
