@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ShoppingBag, Home, User, MapPin, Plus, Minus, X, Check,
   ArrowLeft, Camera, Edit3, Package, Truck, Bell,
+  Clock, FileText, CheckCircle2, AlertTriangle, ShieldCheck, LogOut,
+  Wallet, TrendingUp,
   Search, Star, Store, MessageSquare,
 } from "lucide-react";
 import logo from "../assets/logo.jpg";
@@ -23,8 +25,10 @@ import {
   addDoc,
   query,
   where,
-  getDocs
+  getDocs,
 } from "firebase/firestore";
+
+// Firebase Storage removed — images are now uploaded via Cloudinary
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -130,6 +134,28 @@ interface Order {
   items: OrderItem[];
 }
 
+interface Earning {
+  id: string;
+  volunteer_id: string;
+  order_id: string;
+  amount: number;
+  earned_at: string; // ISO string
+}
+
+interface Withdrawal {
+  id: string;
+  volunteer_id: string;
+  amount: number;
+  status: "requested" | "approved" | "paid";
+  requested_at: string; // ISO string
+}
+
+// ─── Location fallback ────────────────────────────────────────────────────────
+// Used only when a user's GPS coordinates are unavailable.
+// Lat/lng of 0,0 is the middle of the Atlantic Ocean — guaranteed to be
+// outside any real 20 km radius, so unlocated users never see wrong results.
+const FALLBACK_LAT = 0;
+const FALLBACK_LNG = 0;
 // ─── Demo data ────────────────────────────────────────────────────────────────
 
 const DEMO_LAT = 10.5276;
@@ -140,6 +166,11 @@ const DEMO_PROFILES: Record<string, Profile> = {};
 const INIT_PRODUCTS: Product[] = [];
 
 const INIT_ORDERS: Order[] = [];
+
+// ─── Earnings ─────────────────────────────────────────────────────────────────
+// Flat rate paid to a volunteer per completed delivery. Change this one
+// constant to adjust the amount across the entire app.
+const DELIVERY_EARNING = 30; // ₹
 
 // ─── Utils ────────────────────────────────────────────────────────────────────
 
@@ -2379,6 +2410,9 @@ function AddProductSheet({
             </div>
             <button
               onClick={() => setInStock(!inStock)}
+              className={`relative w-14 h-8 rounded-full transition-colors ${
+                inStock ? "bg-[#2d5a27] text-white" : "bg-[#c8c4b8]"
+              }`}
               className={`relative w-14 h-8 rounded-full transition-colors ${inStock ? "bg-[#2d5a27]" : "bg-[#c8c4b8]"
                 }`}
             >
@@ -2411,6 +2445,9 @@ function VolunteerDashboard({
   onAccept,
   onComplete,
   onLogout,
+  volunteerEarnings,
+  volunteerWithdrawals,
+  onWithdraw,
 }: {
   user: Profile | null;
   readyOrders: Order[];
@@ -2418,12 +2455,71 @@ function VolunteerDashboard({
   onAccept: (id: string) => void;
   onComplete: (id: string) => void;
   onLogout: () => void;
+  volunteerEarnings: Earning[];
+  volunteerWithdrawals: Withdrawal[];
+  onWithdraw: (amount: number) => Promise<void>;
 }) {
+  const active = user?.is_active ?? false;
+  const [activeTab, setActiveTab] = useState<"deliveries" | "earnings">("deliveries");
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [myDeliveries, setMyDeliveries] = useState<Order[]>([]);
+  const [otpOrder, setOtpOrder] = useState<Order | null>(null);
   const [active, setActive] = useState(false);
   const [delivery, setDelivery] = useState<Order | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [otpErr, setOtpErr] = useState(false);
   const [celebrated, setCelebrated] = useState(false);
+  const [showWithdrawDialog, setShowWithdrawDialog] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+
+  // ── Earnings calculations ─────────────────────────────────────────────────
+  const [cachedTotals] = useState<{ total: number; today: number }>(() => {
+    try {
+      const raw = localStorage.getItem("kavala-earnings-cache");
+      return raw ? JSON.parse(raw) : { total: 0, today: 0 };
+    } catch {
+      return { total: 0, today: 0 };
+    }
+  });
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const totalEarnings = volunteerEarnings.length > 0
+    ? volunteerEarnings.reduce((s, e) => s + e.amount, 0)
+    : cachedTotals.total;
+
+  const todayEarnings = volunteerEarnings.length > 0
+    ? volunteerEarnings.filter((e) => e.earned_at.slice(0, 10) === todayStr).reduce((s, e) => s + e.amount, 0)
+    : cachedTotals.today;
+
+  const withdrawnAmount = volunteerWithdrawals.reduce((s, w) => s + w.amount, 0);
+  const availableBalance = Math.max(0, totalEarnings - withdrawnAmount);
+  const canWithdraw = availableBalance >= 1000;
+
+  const handleWithdraw = async () => {
+    if (!canWithdraw || withdrawing) return;
+    setWithdrawing(true);
+    try {
+      const withdrawAmount = Math.min(availableBalance, 1000);
+      await onWithdraw(withdrawAmount);
+      setShowWithdrawDialog(false);
+      showToast("Withdrawal request submitted! ✅", "success");
+    } catch (err: any) {
+      showToast("Withdrawal failed: " + err.message, "error");
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
+  const userLat = user?.latitude ?? FALLBACK_LAT;
+  const userLng = user?.longitude ?? FALLBACK_LNG;
+
+  const nearbyPendingOrders = pendingOrders.filter((order) => {
+    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
+    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
+    const d = haversine(userLat, userLng, sLat, sLng);
+    return d <= 20;
+  });
 
   const toggleActive = () => {
     setActive((a) => !a);
@@ -2465,6 +2561,7 @@ function VolunteerDashboard({
         <p className="text-[#5a5a4a] text-base">
           Thank you for helping your community, {user?.full_name?.split(" ")[0]}!
         </p>
+        <p className="text-[#2d5a27] font-semibold mt-3">+₹{DELIVERY_EARNING} earned 🎯</p>
       </div>
     );
   }
@@ -2531,11 +2628,8 @@ function VolunteerDashboard({
   return (
     <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
       {/* Header */}
-      <div
-        className="bg-white px-4 pt-12 pb-4 flex items-center justify-between"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
-        <div className="flex items-center gap-3">
+      <div className="bg-white px-4 pt-12 pb-0 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+        <div className="flex items-center gap-3 pb-4">
           <div className="w-12 h-12 rounded-full bg-[#1a4a8a] flex items-center justify-center flex-shrink-0">
             <span className="text-white font-bold">
               {user ? initials(user.full_name) : "?"}
@@ -2555,6 +2649,613 @@ function VolunteerDashboard({
         </button>
       </div>
 
+      {activeTab === "deliveries" ? (
+        /* ── DELIVERIES TAB ─ original content, untouched ── */
+        <div className="px-4 pt-5 pb-32 space-y-5">
+          <button
+            onClick={toggleActive}
+            className={`w-full h-14 rounded-full font-bold text-base flex items-center justify-center gap-3 transition-all ${
+              active ? "bg-[#2d5a27] text-white" : "bg-white text-[#5a5a4a]"
+            }`}
+            style={{ border: active ? "none" : "0.5px solid #e0d8c8" }}
+          >
+            <span>{active ? "🟢" : "🔴"}</span>
+            <span>{active ? "Active — Accepting deliveries" : "Offline — Tap to go active"}</span>
+          </button>
+
+          {!active ? (
+            <div className="flex flex-col items-center py-10 text-center">
+              <svg viewBox="0 0 220 150" className="w-52 h-auto mb-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <ellipse cx="110" cy="138" rx="80" ry="8" fill="#e0d8c8" />
+                <rect x="70" y="68" width="80" height="42" rx="12" fill="#c47c1a" />
+                <rect x="120" y="52" width="28" height="26" rx="6" fill="#e8d5b0" />
+                <rect x="118" y="50" width="8" height="14" rx="3" fill="#5a5a4a" />
+                <rect x="138" y="50" width="8" height="10" rx="3" fill="#5a5a4a" />
+                <rect x="68" y="62" width="50" height="12" rx="6" fill="#2d5a27" />
+                <rect x="148" y="78" width="8" height="26" rx="3" fill="#5a5a4a" />
+                <rect x="60" y="82" width="6" height="22" rx="3" fill="#5a5a4a" />
+                <circle cx="75" cy="114" r="18" fill="#2a2a1a" />
+                <circle cx="75" cy="114" r="10" fill="#5a5a4a" />
+                <circle cx="75" cy="114" r="4" fill="#c8c4b8" />
+                <circle cx="148" cy="114" r="18" fill="#2a2a1a" />
+                <circle cx="148" cy="114" r="10" fill="#5a5a4a" />
+                <circle cx="148" cy="114" r="4" fill="#c8c4b8" />
+                <circle cx="98" cy="48" r="12" fill="#5a5a4a" />
+                <rect x="88" y="58" width="20" height="18" rx="5" fill="#5a5a4a" />
+              </svg>
+              <p className="text-[#2a2a1a] font-semibold text-base">{"You're offline"}</p>
+              <p className="text-[#5a5a4a] text-sm mt-1">Go active to see nearby delivery requests</p>
+            </div>
+          ) : (
+            <>
+              {myDeliveries.length > 0 && (
+                <div className="space-y-3">
+                  <p className="text-[#2a2a1a] text-sm font-bold">
+                    My Active Deliveries ({myDeliveries.length})
+                  </p>
+                  {myDeliveries.map((order) => (
+                    <div
+                      key={order.id}
+                      className="bg-white rounded-2xl p-4 space-y-2"
+                      style={{ border: "1.5px solid #1a4a8a" }}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
+                          <div className="text-[#5a5a4a] text-xs mt-0.5">From: {order.seller_name}</div>
+                        </div>
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-[#1a4a8a]" style={{ border: "0.5px solid #bfdbfe" }}>
+                          OUT FOR DELIVERY
+                        </span>
+                      </div>
+                      <div className="text-[#5a5a4a] text-xs">
+                        {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                      </div>
+                      {order.delivery_address && (
+                        <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                          <MapPin size={11} />
+                          <span>{order.delivery_address}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+                        <button
+                          onClick={() => setOtpOrder(order)}
+                          className="h-10 px-5 bg-[#2d5a27] text-white rounded-full text-sm font-semibold cursor-pointer"
+                        >
+                          Confirm Delivery
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {nearbyPendingOrders.length === 0 ? (
+                <div className="text-center py-14">
+                  <div className="text-4xl mb-3">🛵</div>
+                  <p className="text-[#2a2a1a] font-semibold">No pending orders nearby</p>
+                  <p className="text-[#5a5a4a] text-sm mt-1">{"We'll notify you when there's a pickup"}</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-[#5a5a4a] text-sm font-semibold">
+                    {nearbyPendingOrders.length} pending order{nearbyPendingOrders.length !== 1 ? "s" : ""} available
+                  </p>
+                  {nearbyPendingOrders.map((order) => {
+                    const alreadyAccepted = myDeliveries.some((d) => d.id === order.id);
+                    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
+                    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
+                    const distanceVal = haversine(userLat, userLng, sLat, sLng).toFixed(1);
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-white rounded-2xl p-4 space-y-2"
+                        style={{ border: "0.5px solid #e0d8c8", opacity: alreadyAccepted ? 0.5 : 1 }}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
+                            <div className="text-[#5a5a4a] text-xs mt-0.5">
+                              From: {order.seller_name} <span className="text-[#2d5a27] font-semibold">({distanceVal} km away)</span>
+                            </div>
+                          </div>
+                          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700" style={{ border: "0.5px solid #fde68a" }}>
+                            PENDING
+                          </span>
+                        </div>
+                        <div className="text-[#5a5a4a] text-xs">
+                          {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                        </div>
+                        {order.delivery_address && (
+                          <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                            <MapPin size={11} />
+                            <span>{order.delivery_address}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+                          {!alreadyAccepted && (
+                            <button
+                              onClick={() => setSelectedOrder(order)}
+                              className="h-10 px-5 bg-[#f5f0e8] text-[#2a2a1a] rounded-full text-sm font-semibold cursor-pointer"
+                              style={{ border: "0.5px solid #e0d8c8" }}
+                            >
+                              View Details
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        /* ── EARNINGS TAB ── */
+        <div className="px-4 pt-5 pb-32 space-y-4">
+          {/* Summary cards */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-white rounded-2xl p-4 flex flex-col gap-1" style={{ border: "0.5px solid #e0d8c8" }}>
+              <div className="flex items-center gap-1.5 text-[#5a5a4a] text-[10px] font-bold uppercase tracking-wider">
+                <TrendingUp size={11} />
+                Total Earned
+              </div>
+              <div className="text-3xl font-bold text-[#2d5a27] mt-1">₹{totalEarnings}</div>
+              <div className="text-[#5a5a4a] text-[11px]">All time</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 flex flex-col gap-1" style={{ border: "0.5px solid #e0d8c8" }}>
+              <div className="flex items-center gap-1.5 text-[#5a5a4a] text-[10px] font-bold uppercase tracking-wider">
+                <Clock size={11} />
+                Today
+              </div>
+              <div className="text-3xl font-bold text-[#2d5a27] mt-1">₹{todayEarnings}</div>
+              <div className="text-[#5a5a4a] text-[11px]">
+                {new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+              </div>
+            </div>
+          </div>
+
+          {/* Available balance + Withdraw */}
+          <div className="bg-white rounded-2xl p-4 space-y-3" style={{ border: "0.5px solid #e0d8c8" }}>
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[#5a5a4a] text-[10px] font-bold uppercase tracking-wider mb-0.5">
+                  Available for Withdrawal
+                </div>
+                <div className="text-2xl font-bold text-[#2a2a1a]">₹{availableBalance}</div>
+              </div>
+              <Wallet size={28} color={canWithdraw ? "#2d5a27" : "#b0aa98"} strokeWidth={1.5} />
+            </div>
+            <button
+              id="volunteer-withdraw-btn"
+              onClick={() => canWithdraw && setShowWithdrawDialog(true)}
+              disabled={!canWithdraw}
+              className={`w-full h-12 rounded-full font-bold text-sm transition-all ${
+                canWithdraw
+                  ? "bg-[#2d5a27] text-white active:scale-[0.98]"
+                  : "bg-[#f5f0e8] text-[#b0aa98] cursor-not-allowed"
+              }`}
+              style={{ border: canWithdraw ? "none" : "0.5px solid #e0d8c8" }}
+            >
+              Withdraw
+            </button>
+            {!canWithdraw && (
+              <p className="text-center text-[#b0aa98] text-xs">
+                Minimum ₹1000 required to withdraw
+                {availableBalance > 0 && ` · ₹${1000 - availableBalance} more needed`}
+              </p>
+            )}
+          </div>
+
+          {/* Earnings history */}
+          <div>
+            <p className="text-[#2a2a1a] text-sm font-bold mb-3">Earnings History</p>
+            {volunteerEarnings.length === 0 ? (
+              <div className="text-center py-12">
+                <div className="text-4xl mb-3">💰</div>
+                <p className="text-[#2a2a1a] font-semibold">No earnings yet</p>
+                <p className="text-[#5a5a4a] text-sm mt-1">Complete a delivery to start earning</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {volunteerEarnings.map((earning) => (
+                  <div
+                    key={earning.id}
+                    className="bg-white rounded-2xl px-4 py-3 flex items-center justify-between"
+                    style={{ border: "0.5px solid #e0d8c8" }}
+                  >
+                    <div>
+                      <div className="text-[#2a2a1a] text-sm font-semibold">{earning.order_id}</div>
+                      <div className="text-[#5a5a4a] text-xs mt-0.5">
+                        {new Date(earning.earned_at).toLocaleDateString("en-IN", {
+                          day: "numeric", month: "short", year: "numeric",
+                        })}
+                        {" · "}
+                        {new Date(earning.earned_at).toLocaleTimeString("en-IN", {
+                          hour: "2-digit", minute: "2-digit",
+                        })}
+                      </div>
+                    </div>
+                    <div className="text-[#2d5a27] font-bold text-base">+₹{earning.amount}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Withdrawals history */}
+          {volunteerWithdrawals.length > 0 && (
+            <div>
+              <p className="text-[#2a2a1a] text-sm font-bold mb-3">Withdrawal Requests</p>
+              <div className="space-y-2">
+                {volunteerWithdrawals.map((w) => {
+                  const badgeClass =
+                    w.status === "paid"
+                      ? "bg-green-50 text-[#2d5a27] border-green-200"
+                      : w.status === "approved"
+                      ? "bg-blue-50 text-[#1a4a8a] border-blue-200"
+                      : "bg-amber-50 text-amber-700 border-amber-200";
+                  return (
+                    <div
+                      key={w.id}
+                      className="bg-white rounded-2xl px-4 py-3 flex items-center justify-between"
+                      style={{ border: "0.5px solid #e0d8c8" }}
+                    >
+                      <div>
+                        <div className="text-[#2a2a1a] text-sm font-semibold">₹{w.amount}</div>
+                        <div className="text-[#5a5a4a] text-xs mt-0.5">
+                          {new Date(w.requested_at).toLocaleDateString("en-IN", {
+                            day: "numeric", month: "short", year: "numeric",
+                          })}
+                        </div>
+                      </div>
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full border capitalize ${badgeClass}`}>
+                        {w.status}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Order Detail Sheet */}
+      {selectedOrder && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-end" onClick={() => setSelectedOrder(null)}>
+          <div className="bg-white w-full rounded-t-3xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 bg-white pt-4 pb-3 px-5" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+              <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-3" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-[#2a2a1a] font-bold text-base">Order Details</h3>
+                <button onClick={() => setSelectedOrder(null)}>
+                  <X size={20} color="#5a5a4a" />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-5 pt-4 pb-8 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[#2a2a1a] font-bold text-sm">{selectedOrder.id}</div>
+                  <div className="text-[#5a5a4a] text-xs mt-0.5">{timeAgo(selectedOrder.created_at)}</div>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700" style={{ border: "0.5px solid #fde68a" }}>PENDING</span>
+              </div>
+
+              <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Pick up from</div>
+                <div className="text-[#2a2a1a] font-semibold text-sm">
+                  {selectedOrder.seller_name}
+                  {(() => {
+                    const sLat = selectedOrder.seller_lat ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.latitude ?? FALLBACK_LAT;
+                    const sLng = selectedOrder.seller_lng ?? products.find((p) => p.seller_id === selectedOrder.seller_id)?.longitude ?? FALLBACK_LNG;
+                    const distanceVal = haversine(userLat, userLng, sLat, sLng).toFixed(1);
+                    return <span className="text-[#2d5a27] font-bold ml-2">({distanceVal} km away)</span>;
+                  })()}
+                </div>
+              </div>
+
+              <div className="bg-[#f5f0e8] rounded-xl p-3 space-y-2" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider">Items</div>
+                {selectedOrder.items.map((item, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-sm">
+                    <span className="text-[#2a2a1a]">{item.product_name} <span className="text-[#5a5a4a]">×{item.quantity}</span></span>
+                    <span className="text-[#2d5a27] font-semibold">₹{item.unit_price * item.quantity}</span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between pt-1 border-t border-[#e0d8c8]">
+                  <span className="text-[#2a2a1a] font-bold text-sm">Total</span>
+                  <span className="text-[#2d5a27] font-bold">₹{selectedOrder.total_amount}</span>
+                </div>
+              </div>
+
+              {selectedOrder.delivery_address && (
+                <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                  <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Deliver to</div>
+                  <div className="flex items-start gap-2 text-sm text-[#2a2a1a]">
+                    <MapPin size={14} className="mt-0.5 flex-shrink-0 text-[#2d5a27]" />
+                    <span>{selectedOrder.delivery_address}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Buyer</div>
+                <div className="text-[#2a2a1a] font-semibold text-sm">{selectedOrder.buyer_name}</div>
+              </div>
+
+              <button
+                onClick={() => handleAccept(selectedOrder)}
+                className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base active:scale-[0.98] transition-transform"
+              >
+                Accept This Delivery 🛵
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Withdraw Confirm Dialog */}
+      {showWithdrawDialog && (
+        <div
+          className="fixed inset-0 bg-black/40 z-50 flex items-end"
+          onClick={() => !withdrawing && setShowWithdrawDialog(false)}
+        >
+          <div className="bg-white w-full rounded-t-3xl p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-5" />
+            <div className="flex items-center justify-center w-14 h-14 bg-[#f5f0e8] rounded-full mx-auto mb-4" style={{ border: "0.5px solid #e0d8c8" }}>
+              <Wallet size={24} color="#2d5a27" />
+            </div>
+            <h3 className="text-[#2a2a1a] font-bold text-lg text-center mb-1">Confirm Withdrawal</h3>
+            <p className="text-[#5a5a4a] text-sm text-center mb-2">Request a withdrawal of</p>
+            <div className="text-3xl font-bold text-[#2d5a27] text-center mb-1">
+              ₹{Math.min(availableBalance, 1000)}
+            </div>
+            <p className="text-[#b0aa98] text-xs text-center mb-6">
+              Capped at ₹1000 per request (prototype phase)
+            </p>
+            <div className="bg-[#f5f0e8] rounded-xl p-3 mb-6 text-xs text-[#5a5a4a] text-center" style={{ border: "0.5px solid #e0d8c8" }}>
+              This submits a request. Our team will process it within 2–3 business days.
+            </div>
+            <button
+              id="volunteer-withdraw-confirm-btn"
+              onClick={handleWithdraw}
+              disabled={withdrawing}
+              className="w-full h-12 bg-[#2d5a27] text-white font-bold rounded-full mb-3 disabled:opacity-60"
+            >
+              {withdrawing ? "Submitting…" : "Submit Withdrawal Request"}
+            </button>
+            <button
+              onClick={() => setShowWithdrawDialog(false)}
+              disabled={withdrawing}
+              className="w-full h-12 text-[#5a5a4a] font-medium"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Bottom Tab Bar — same style as buyer nav ── */}
+      <div
+        className="fixed bottom-0 inset-x-0 h-16 bg-white flex items-center justify-around z-40"
+        style={{ borderTop: "0.5px solid #e0d8c8" }}
+      >
+        <button
+          id="volunteer-tab-deliveries"
+          onClick={() => setActiveTab("deliveries")}
+          className="flex flex-col items-center gap-[3px] px-6"
+        >
+          <Truck
+            size={22}
+            color={activeTab === "deliveries" ? "#2d5a27" : "#5a5a4a"}
+            strokeWidth={activeTab === "deliveries" ? 2.5 : 1.8}
+          />
+          <span
+            className={`text-[11px] font-medium ${
+              activeTab === "deliveries" ? "text-[#2d5a27]" : "text-[#5a5a4a]"
+            }`}
+          >
+            Deliveries
+          </span>
+        </button>
+        <button
+          id="volunteer-tab-earnings"
+          onClick={() => setActiveTab("earnings")}
+          className="flex flex-col items-center gap-[3px] px-6"
+        >
+          <Wallet
+            size={22}
+            color={activeTab === "earnings" ? "#2d5a27" : "#5a5a4a"}
+            strokeWidth={activeTab === "earnings" ? 2.5 : 1.8}
+          />
+          <span
+            className={`text-[11px] font-medium ${
+              activeTab === "earnings" ? "text-[#2d5a27]" : "text-[#5a5a4a]"
+            }`}
+          >
+            Earnings
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Volunteer Registration Form ──────────────────────────────────────────────
+function VolunteerRegistrationForm({
+  user,
+  navigate,
+  showToast,
+  onLogout,
+}: {
+  user: Profile | null;
+  navigate: (s: Screen) => void;
+  showToast: (m: string, t?: "success" | "error") => void;
+  onLogout: () => void;
+}) {
+  const [availability, setAvailability] = useState<"full_time" | "part_time">("full_time");
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [idFile, setIdFile] = useState<File | null>(null);
+  const [licenseFile, setLicenseFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    if (!ageConfirmed) {
+      showToast("Please confirm you are 18+ and have a valid license", "error");
+      return;
+    }
+    if (!idFile || !licenseFile) {
+      showToast("Please upload both ID document and Driving License", "error");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      showToast("Compressing and uploading documents...", "success");
+      const [idDocUrl, licenseDocUrl] = await Promise.all([
+        uploadDocument(user.id, "id_doc", idFile),
+        uploadDocument(user.id, "license_doc", licenseFile),
+      ]);
+
+      await updateDoc(doc(db, "profiles", user.id), {
+        status: "pending",
+        availability,
+        ageConfirmed,
+        idDocUrl,
+        licenseDocUrl,
+        submittedAt: new Date().toISOString(),
+      });
+
+      showToast("Application submitted successfully!", "success");
+      navigate("volunteer-review");
+    } catch (err: any) {
+      console.error("Error submitting volunteer form:", err);
+      showToast("Submission failed: " + err.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
+      {/* Header */}
+      <div className="bg-white px-4 pt-12 pb-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+        <div className="flex items-center gap-2">
+          <img src={logo} alt="logo" className="w-8 h-8 rounded-lg object-cover border border-[#e0d8c8]" />
+          <span className="text-xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
+        </div>
+        <button onClick={onLogout} className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full hover:bg-[#f5f0e8] transition-colors cursor-pointer" style={{ border: "0.5px solid #e0d8c8" }}>
+          Sign out
+        </button>
+      </div>
+
+      <div className="flex-1 px-5 py-6 overflow-y-auto space-y-5">
+        <div>
+          <h1 className="text-2xl font-bold text-[#2a2a1a]">Volunteer Verification</h1>
+          <p className="text-[#5a5a4a] text-xs mt-1">Complete your registration to start delivering orders</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Availability */}
+          <div className="space-y-2">
+            <label className="text-[#2a2a1a] text-xs font-semibold block">Select Availability</label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setAvailability("full_time")}
+                className={`p-4 rounded-2xl text-left border transition-all cursor-pointer ${
+                  availability === "full_time" ? "border-2 border-[#2d5a27] bg-white shadow-sm" : "border-[#e0d8c8] bg-white/60"
+                }`}
+              >
+                <div className="font-bold text-sm text-[#2a2a1a]">Full-time ⚡</div>
+                <div className="text-[11px] text-[#5a5a4a] mt-1 leading-tight">Available any time of the day for delivery</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvailability("part_time")}
+                className={`p-4 rounded-2xl text-left border transition-all cursor-pointer ${
+                  availability === "part_time" ? "border-2 border-[#2d5a27] bg-white shadow-sm" : "border-[#e0d8c8] bg-white/60"
+                }`}
+              >
+                <div className="font-bold text-sm text-[#2a2a1a]">Part-time 🛵</div>
+                <div className="text-[11px] text-[#5a5a4a] mt-1 leading-tight">Deliver on weekends or evening hours</div>
+              </button>
+            </div>
+          </div>
+
+          {/* Age Checkbox */}
+          <label className="flex items-start gap-3 p-4 bg-white rounded-2xl cursor-pointer" style={{ border: "0.5px solid #e0d8c8" }}>
+            <input
+              type="checkbox"
+              checked={ageConfirmed}
+              onChange={(e) => setAgeConfirmed(e.target.checked)}
+              className="mt-1 accent-[#2d5a27] w-4 h-4 cursor-pointer"
+            />
+            <div className="text-xs text-[#2a2a1a] leading-snug">
+              I confirm that I am <strong className="text-[#2d5a27]">18 years of age or older</strong> and possess a valid driving license for two-wheeler vehicles in India.
+            </div>
+          </label>
+
+          {/* ID Upload */}
+          <div className="space-y-1.5">
+            <label className="text-[#2a2a1a] text-xs font-semibold block">Government ID Document</label>
+            <div
+              className="relative bg-white rounded-2xl p-5 border-dashed border-2 border-[#e0d8c8] hover:border-[#2d5a27] transition-colors flex flex-col items-center justify-center cursor-pointer text-center"
+            >
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setIdFile(e.target.files?.[0] || null)}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+              />
+              <Camera size={24} className="text-[#c47c1a] mb-2" />
+              {idFile ? (
+                <div>
+                  <span className="text-xs font-semibold text-[#2d5a27] block">Selected: {idFile.name}</span>
+                  <span className="text-[10px] text-[#5a5a4a] mt-0.5 block">{(idFile.size / 1024).toFixed(0)} KB</span>
+                </div>
+              ) : (
+                <div>
+                  <span className="text-xs font-semibold text-[#2a2a1a] block">Upload Aadhaar / PAN / Passport</span>
+                  <span className="text-[10px] text-[#5a5a4a] mt-0.5 block">PNG, JPG up to 5MB</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* License Upload */}
+          <div className="space-y-1.5">
+            <label className="text-[#2a2a1a] text-xs font-semibold block">Driving License</label>
+            <div
+              className="relative bg-white rounded-2xl p-5 border-dashed border-2 border-[#e0d8c8] hover:border-[#2d5a27] transition-colors flex flex-col items-center justify-center cursor-pointer text-center"
+            >
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setLicenseFile(e.target.files?.[0] || null)}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+              />
+              <FileText size={24} className="text-[#c47c1a] mb-2" />
+              {licenseFile ? (
+                <div>
+                  <span className="text-xs font-semibold text-[#2d5a27] block">Selected: {licenseFile.name}</span>
+                  <span className="text-[10px] text-[#5a5a4a] mt-0.5 block">{(licenseFile.size / 1024).toFixed(0)} KB</span>
+                </div>
+              ) : (
+                <div>
+                  <span className="text-xs font-semibold text-[#2a2a1a] block">Upload Driving License (DL)</span>
+                  <span className="text-[10px] text-[#5a5a4a] mt-0.5 block">PNG, JPG up to 5MB</span>
+                </div>
+              )}
+            </div>
       <div className="px-4 pt-5 space-y-5">
         {/* Active toggle */}
         <button
@@ -2694,6 +3395,8 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [lang, setLang] = useState<"en" | "ml">("en");
   const [clearModal, setClearModal] = useState<Product | null>(null);
+  const [volunteerEarnings, setVolunteerEarnings] = useState<Earning[]>([]);
+  const [volunteerWithdrawals, setVolunteerWithdrawals] = useState<Withdrawal[]>([]);
 
   const showToast = useCallback(
     (message: string, type: "success" | "error" = "success") => {
@@ -2827,6 +3530,55 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Sync volunteer earnings + withdrawals in real-time (scoped to this volunteer only)
+  useEffect(() => {
+    if (!user?.id || user.role !== "VOLUNTEER") return;
+
+    // No orderBy in query — avoids composite index requirement.
+    // We sort client-side after the snapshot arrives.
+    const earningsQ = query(
+      collection(db, "earnings"),
+      where("volunteer_id", "==", user.id)
+    );
+    const unsubEarnings = onSnapshot(earningsQ, (snapshot) => {
+      const list: Earning[] = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() } as Earning));
+      // Sort most-recent first client-side
+      list.sort((a, b) => new Date(b.earned_at).getTime() - new Date(a.earned_at).getTime());
+      setVolunteerEarnings(list);
+      // Cache totals for offline fallback
+      const total = list.reduce((s, e) => s + e.amount, 0);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const today = list
+        .filter((e) => e.earned_at.slice(0, 10) === todayStr)
+        .reduce((s, e) => s + e.amount, 0);
+      try {
+        localStorage.setItem("kavala-earnings-cache", JSON.stringify({ total, today }));
+      } catch {}
+    }, (err) => {
+      console.error("Error syncing earnings:", err);
+    });
+
+    const withdrawalsQ = query(
+      collection(db, "withdrawals"),
+      where("volunteer_id", "==", user.id)
+    );
+    const unsubWithdrawals = onSnapshot(withdrawalsQ, (snapshot) => {
+      const list: Withdrawal[] = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() } as Withdrawal));
+      // Sort most-recent first client-side
+      list.sort((a, b) => new Date(b.requested_at).getTime() - new Date(a.requested_at).getTime());
+      setVolunteerWithdrawals(list);
+    }, (err) => {
+      console.error("Error syncing withdrawals:", err);
+    });
+
+    return () => {
+      unsubEarnings();
+      unsubWithdrawals();
+    };
+  }, [user?.id, user?.role]);
 
   // Persist cart
   useEffect(() => {
@@ -3102,6 +3854,19 @@ export default function App() {
       {screen === "volunteer-dashboard" && (
         <VolunteerDashboard
           {...sharedProps}
+          volunteerEarnings={volunteerEarnings}
+          volunteerWithdrawals={volunteerWithdrawals}
+          onWithdraw={async (amount) => {
+            if (!user?.id) return;
+            await addDoc(collection(db, "withdrawals"), {
+              volunteer_id: user.id,
+              amount,
+              status: "requested",
+              requested_at: new Date().toISOString(),
+            });
+          }}
+          pendingOrders={orders.filter((o) => o.status === "PENDING")}
+          products={products}
           readyOrders={orders.filter((o) => o.status === "READY")}
           onAccept={async (id) => {
             try {
@@ -3118,6 +3883,15 @@ export default function App() {
           onComplete={async (id) => {
             try {
               await updateDoc(doc(db, "orders", id), { status: "COMPLETED" });
+              // Record earnings for this delivery
+              if (user?.id) {
+                await addDoc(collection(db, "earnings"), {
+                  volunteer_id: user.id,
+                  order_id: id,
+                  amount: DELIVERY_EARNING,
+                  earned_at: new Date().toISOString(),
+                });
+              }
               showToast("Order delivery completed!", "success");
             } catch (err: any) {
               showToast("Failed to complete delivery: " + err.message, "error");

@@ -64,5 +64,33 @@ service cloud.firestore {
       // Direct deletion of order history is prohibited
       allow delete: if isAdmin();
     }
+
+    // Earnings Collection
+    // TODO: Migrate write path to a Cloud Function to prevent client-side manipulation.
+    // For now, Firestore rules enforce volunteer_id == uid on creates.
+    match /earnings/{earningId} {
+      // Volunteers can only read their own earnings
+      allow read: if request.auth != null &&
+        resource.data.volunteer_id == request.auth.uid;
+      // Volunteer writes their own earning record (created alongside order COMPLETED update)
+      allow create: if request.auth != null &&
+        request.resource.data.volunteer_id == request.auth.uid;
+      // Only admins can correct or delete earning records
+      allow update, delete: if isAdmin();
+    }
+
+    // Withdrawals Collection
+    match /withdrawals/{withdrawalId} {
+      // Volunteers can read their own withdrawal requests
+      allow read: if request.auth != null &&
+        resource.data.volunteer_id == request.auth.uid;
+      // Volunteers can create withdrawal requests for themselves, status must start as "requested"
+      allow create: if request.auth != null &&
+        request.resource.data.volunteer_id == request.auth.uid &&
+        request.resource.data.status == "requested";
+      // Only admins can approve or mark as paid
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
   }
 }
