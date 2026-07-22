@@ -36,7 +36,10 @@ type Screen =
   | "login" | "register"
   | "buyer-home" | "sanchi" | "profile"
   | "seller-dashboard"
-  | "volunteer-dashboard";
+  | "volunteer-dashboard"
+  | "volunteer-review"
+  | "volunteer-registration"
+  | "admin-panel";
 
 type Role = "BUYER" | "SELLER" | "VOLUNTEER";
 type OrderStatus =
@@ -76,6 +79,14 @@ interface Profile {
   location_address?: string;
   seller_categories?: SellerCategory[];
   order_acceptance_mode?: OrderAcceptanceMode;
+  // Volunteer fields:
+  status?: "pending" | "approved" | "rejected" | null;
+  availability?: "full_time" | "part_time";
+  ageConfirmed?: boolean;
+  idDocUrl?: string;
+  licenseDocUrl?: string;
+  rejectionReason?: string | null;
+  submittedAt?: string;
 }
 
 interface ShopReview {
@@ -132,6 +143,8 @@ interface Order {
   otp?: string;
   created_at: string;
   items: OrderItem[];
+  seller_lat?: number;
+  seller_lng?: number;
 }
 
 interface Earning {
@@ -2245,6 +2258,80 @@ function SellerOrderCard({
     </div>
   );
 }
+
+// ─── Image Compression Helper ─────────────────────────────────────────────────
+/** Compress an image File to a Blob using a canvas, capping dimensions and quality. */
+const compressImage = (file: File, maxW = 1200, maxH = 1200, quality = 0.8): Promise<Blob> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.src = event.target?.result as string;
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > maxW) { height = Math.round((height * maxW) / width); width = maxW; }
+        } else {
+          if (height > maxH) { width = Math.round((width * maxH) / height); height = maxH; }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => { if (blob) resolve(blob); else reject(new Error("Canvas toBlob failed")); },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.onerror = (err) => reject(err);
+    };
+    reader.onerror = (err) => reject(err);
+  });
+};
+
+// ─── Cloudinary Upload Helpers ────────────────────────────────────────────────
+const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+
+/** Upload a pre-compressed Blob to Cloudinary via unsigned preset.
+ *  Retries up to `retries` times with exponential backoff. */
+const uploadToCloudinaryWithRetry = async (
+  blob: Blob,
+  folder: string,
+  retries = 3,
+  delay = 1000
+): Promise<string> => {
+  const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+  for (let i = 0; i < retries; i++) {
+    try {
+      const formData = new FormData();
+      formData.append("file", blob, `upload_${Date.now()}.jpg`);
+      formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+      formData.append("folder", folder);
+      const res = await fetch(url, { method: "POST", body: formData });
+      if (!res.ok) throw new Error(`Cloudinary responded with status ${res.status}`);
+      const data = await res.json();
+      return data.secure_url as string;
+    } catch (err) {
+      if (i === retries - 1) throw err;
+      console.warn(`Cloudinary upload attempt ${i + 1} failed. Retrying in ${delay}ms…`, err);
+      await new Promise((res) => setTimeout(res, delay));
+      delay *= 2;
+    }
+  }
+  throw new Error("Cloudinary upload failed after maximum retries");
+};
+
+/** Compress + upload a volunteer document file to Cloudinary. */
+const uploadDocument = async (userId: string, fieldName: string, file: File): Promise<string> => {
+  const compressedBlob = await compressImage(file, 1200, 1200, 0.8);
+  return uploadToCloudinaryWithRetry(compressedBlob, `kavala/volunteer_docs/${userId}/${fieldName}`);
+};
+
 function AddProductSheet({
   user,
   onClose,
@@ -2410,11 +2497,7 @@ function AddProductSheet({
             </div>
             <button
               onClick={() => setInStock(!inStock)}
-              className={`relative w-14 h-8 rounded-full transition-colors ${
-                inStock ? "bg-[#2d5a27] text-white" : "bg-[#c8c4b8]"
-              }`}
-              className={`relative w-14 h-8 rounded-full transition-colors ${inStock ? "bg-[#2d5a27]" : "bg-[#c8c4b8]"
-                }`}
+              className={`relative w-14 h-8 rounded-full transition-colors ${inStock ? "bg-[#2d5a27]" : "bg-[#c8c4b8]"}`}
             >
               <div
                 className={`absolute top-1 w-6 h-6 bg-white rounded-full shadow transition-transform ${inStock ? "translate-x-7" : "translate-x-1"
@@ -2448,6 +2531,8 @@ function VolunteerDashboard({
   volunteerEarnings,
   volunteerWithdrawals,
   onWithdraw,
+  pendingOrders,
+  products,
 }: {
   user: Profile | null;
   readyOrders: Order[];
@@ -2458,8 +2543,9 @@ function VolunteerDashboard({
   volunteerEarnings: Earning[];
   volunteerWithdrawals: Withdrawal[];
   onWithdraw: (amount: number) => Promise<void>;
+  pendingOrders: Order[];
+  products: Product[];
 }) {
-  const active = user?.is_active ?? false;
   const [activeTab, setActiveTab] = useState<"deliveries" | "earnings">("deliveries");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [myDeliveries, setMyDeliveries] = useState<Order[]>([]);
@@ -3256,125 +3342,406 @@ function VolunteerRegistrationForm({
                 </div>
               )}
             </div>
-      <div className="px-4 pt-5 space-y-5">
-        {/* Active toggle */}
-        <button
-          onClick={toggleActive}
-          className={`w-full h-14 rounded-full font-bold text-base flex items-center justify-center gap-3 transition-all ${active
-              ? "bg-[#2d5a27] text-white"
-              : "bg-white text-[#5a5a4a]"
-            }`}
-          style={{
-            border: active ? "none" : "0.5px solid #e0d8c8",
-          }}
-        >
-          <span>{active ? "🟢" : "🔴"}</span>
-          <span>
-            {active ? "Active — Accepting deliveries" : "Offline — Tap to go active"}
-          </span>
-        </button>
+          </div>
 
-        {!active ? (
-          // Offline state
-          <div className="flex flex-col items-center py-10 text-center">
-            {/* Scooter illustration */}
-            <svg
-              viewBox="0 0 220 150"
-              className="w-52 h-auto mb-6"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <ellipse cx="110" cy="138" rx="80" ry="8" fill="#e0d8c8" />
-              {/* Body */}
-              <rect x="70" y="68" width="80" height="42" rx="12" fill="#c47c1a" />
-              {/* Windshield */}
-              <rect x="120" y="52" width="28" height="26" rx="6" fill="#e8d5b0" />
-              {/* Handle bars */}
-              <rect x="118" y="50" width="8" height="14" rx="3" fill="#5a5a4a" />
-              <rect x="138" y="50" width="8" height="10" rx="3" fill="#5a5a4a" />
-              {/* Seat */}
-              <rect x="68" y="62" width="50" height="12" rx="6" fill="#2d5a27" />
-              {/* Front fork */}
-              <rect x="148" y="78" width="8" height="26" rx="3" fill="#5a5a4a" />
-              {/* Rear strut */}
-              <rect x="60" y="82" width="6" height="22" rx="3" fill="#5a5a4a" />
-              {/* Wheels */}
-              <circle cx="75" cy="114" r="18" fill="#2a2a1a" />
-              <circle cx="75" cy="114" r="10" fill="#5a5a4a" />
-              <circle cx="75" cy="114" r="4" fill="#c8c4b8" />
-              <circle cx="148" cy="114" r="18" fill="#2a2a1a" />
-              <circle cx="148" cy="114" r="10" fill="#5a5a4a" />
-              <circle cx="148" cy="114" r="4" fill="#c8c4b8" />
-              {/* Rider silhouette */}
-              <circle cx="98" cy="48" r="12" fill="#5a5a4a" />
-              <rect x="88" y="58" width="20" height="18" rx="5" fill="#5a5a4a" />
-            </svg>
-            <p className="text-[#2a2a1a] font-semibold text-base">
-              {"You're offline"}
-            </p>
-            <p className="text-[#5a5a4a] text-sm mt-1">
-              Go active to see nearby delivery requests
-            </p>
-          </div>
-        ) : readyOrders.length === 0 ? (
-          <div className="text-center py-14">
-            <div className="text-4xl mb-3">🛵</div>
-            <p className="text-[#2a2a1a] font-semibold">No orders nearby</p>
-            <p className="text-[#5a5a4a] text-sm mt-1">
-              {"We'll notify you when there's a pickup"}
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-[#5a5a4a] text-sm font-semibold">
-              {readyOrders.length} order{readyOrders.length !== 1 ? "s" : ""} ready for pickup
-            </p>
-            {readyOrders.map((order) => (
-              <div
-                key={order.id}
-                className="bg-white rounded-2xl p-4 space-y-2"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
-                    <div className="text-[#5a5a4a] text-xs mt-0.5">
-                      From: {order.seller_name}
-                    </div>
-                  </div>
-                  <span
-                    className="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-50 text-purple-700"
-                    style={{ border: "0.5px solid #d8b4fe" }}
-                  >
-                    READY FOR PICKUP
-                  </span>
-                </div>
-                <div className="text-[#5a5a4a] text-xs">
-                  {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
-                </div>
-                {order.delivery_address && (
-                  <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
-                    <MapPin size={11} />
-                    <span>{order.delivery_address}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
-                  <button
-                    onClick={() => handleAccept(order)}
-                    className="h-10 px-5 bg-[#1a4a8a] text-white rounded-full text-sm font-semibold"
-                  >
-                    Accept Delivery
-                  </button>
-                </div>
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full h-12 bg-[#2d5a27] text-white font-bold rounded-full text-sm mt-3 disabled:opacity-60 transition-all hover:shadow-md cursor-pointer flex items-center justify-center gap-2"
+          >
+            {loading ? "Submitting Application..." : "Submit Application"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── Volunteer Application Review Screen ──────────────────────────────────────
+function VolunteerReviewScreen({
+  user,
+  onLogout,
+}: {
+  user: Profile | null;
+  onLogout: () => void;
+}) {
+  const isRejected = user?.status === "rejected";
+
+  const handleReapply = async () => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, "profiles", user.id), {
+        status: null, // resets status so user can access form again
+        rejectionReason: null
+      });
+    } catch (err) {
+      console.error("Error resetting application status:", err);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
+      {/* Header */}
+      <div className="bg-white px-4 pt-12 pb-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+        <div className="flex items-center gap-2">
+          <img src={logo} alt="logo" className="w-8 h-8 rounded-lg object-cover border border-[#e0d8c8]" />
+          <span className="text-xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
+        </div>
+        <button onClick={onLogout} className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full hover:bg-[#f5f0e8] transition-colors cursor-pointer" style={{ border: "0.5px solid #e0d8c8" }}>
+          Sign out
+        </button>
+      </div>
+
+      <div className="flex-1 flex flex-col items-center justify-center px-6 text-center space-y-6">
+        {isRejected ? (
+          <>
+            <div className="w-16 h-16 rounded-full bg-[#dc2626]/10 flex items-center justify-center animate-bounce">
+              <AlertTriangle size={32} className="text-[#dc2626]" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-bold text-[#2a2a1a]">Application Rejected</h2>
+              <p className="text-[#5a5a4a] text-sm">
+                Unfortunately, your application was not approved by the administrator.
+              </p>
+            </div>
+
+            {user?.rejectionReason && (
+              <div className="w-full max-w-sm bg-white border border-[#e0d8c8] rounded-2xl p-4 text-left space-y-1">
+                <div className="text-[10px] font-bold text-[#c47c1a] uppercase tracking-wider">Reason for Rejection</div>
+                <div className="text-sm text-[#2a2a1a] italic">"{user.rejectionReason}"</div>
               </div>
-            ))}
-          </div>
+            )}
+
+            <button
+              onClick={handleReapply}
+              className="w-full max-w-xs h-12 bg-[#2d5a27] text-white font-semibold rounded-full text-sm shadow-sm transition-all hover:bg-[#20431b] cursor-pointer"
+            >
+              Update Documents & Re-apply
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="w-16 h-16 rounded-full bg-[#2d5a27]/10 flex items-center justify-center">
+              <Clock size={32} className="text-[#2d5a27] animate-pulse" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-bold text-[#2d5a27]">Application Under Review</h2>
+              <p className="text-[#5a5a4a] text-sm leading-relaxed px-2">
+                Thanks for applying, <strong>{user?.full_name?.split(" ")[0]}</strong>! Our team is currently verifying your documents.
+              </p>
+            </div>
+
+            <div className="w-full max-w-sm bg-white border border-[#e0d8c8] rounded-2xl p-4 text-left divide-y divide-[#f5f0e8]">
+              <div className="py-2.5 flex justify-between items-center text-xs">
+                <span className="text-[#5a5a4a]">Submitted Name</span>
+                <span className="font-semibold text-[#2a2a1a]">{user?.full_name}</span>
+              </div>
+              <div className="py-2.5 flex justify-between items-center text-xs">
+                <span className="text-[#5a5a4a]">Availability</span>
+                <span className="font-semibold text-[#2a2a1a] capitalize">
+                  {user?.availability === "full_time" ? "Full-Time ⚡" : "Part-Time 🛵"}
+                </span>
+              </div>
+              <div className="py-2.5 flex justify-between items-center text-xs">
+                <span className="text-[#5a5a4a]">Application Status</span>
+                <span className="font-bold text-[#c47c1a] uppercase tracking-wider">Pending Verification</span>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-[#5a5a4a] italic animate-pulse">
+              This page updates automatically upon review approval or rejection.
+            </div>
+          </>
         )}
       </div>
     </div>
   );
 }
+
+// ─── Admin Dashboard Component ────────────────────────────────────────────────
+function AdminPanel({
+  onClose,
+  showToast,
+}: {
+  onClose: () => void;
+  showToast: (m: string, t?: "success" | "error") => void;
+}) {
+  const [volunteers, setVolunteers] = useState<Profile[]>([]);
+  const [activeTab, setActiveTab] = useState<"pending" | "approved" | "rejected">("pending");
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+
+  useEffect(() => {
+    // Listen to real-time updates for all profiles that are volunteers
+    const q = query(collection(db, "profiles"), where("role", "==", "VOLUNTEER"));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const list: Profile[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as Profile);
+      });
+      // Sort: pending first, then by name
+      list.sort((a, b) => {
+        if (a.status === b.status) return a.full_name.localeCompare(b.full_name);
+        if (a.status === "pending" || !a.status) return -1;
+        if (b.status === "pending" || !b.status) return 1;
+        return 0;
+      });
+      setVolunteers(list);
+    }, (err) => {
+      console.error("Error fetching volunteers for admin:", err);
+      showToast("Failed to fetch volunteer applications", "error");
+    });
+    return () => unsubscribe();
+  }, [showToast]);
+
+  const handleApprove = async (id: string) => {
+    try {
+      await updateDoc(doc(db, "profiles", id), {
+        status: "approved",
+        rejectionReason: null
+      });
+      showToast("Volunteer application approved!", "success");
+    } catch (err: any) {
+      showToast("Approval failed: " + err.message, "error");
+    }
+  };
+
+  const handleRejectSubmit = async () => {
+    if (!rejectId) return;
+    if (!reason.trim()) {
+      showToast("Please enter a reason for rejection", "error");
+      return;
+    }
+    try {
+      await updateDoc(doc(db, "profiles", rejectId), {
+        status: "rejected",
+        rejectionReason: reason.trim()
+      });
+      showToast("Application rejected.", "success");
+      setRejectId(null);
+      setReason("");
+    } catch (err: any) {
+      showToast("Rejection failed: " + err.message, "error");
+    }
+  };
+
+  const filtered = volunteers.filter((v) => {
+    if (activeTab === "pending") return v.status === "pending" || !v.status;
+    return v.status === activeTab;
+  });
+
+  return (
+    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
+      {/* Header */}
+      <div className="bg-white px-4 py-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+        <div className="flex items-center gap-2">
+          <span className="text-[#2d5a27] font-bold text-lg">🔑 Kavala Admin Panel</span>
+        </div>
+        <button
+          onClick={onClose}
+          className="text-xs text-[#2d5a27] bg-[#f5f0e8] px-3.5 py-1.5 rounded-full font-semibold border border-[#e0d8c8] cursor-pointer hover:bg-white transition-colors"
+        >
+          Exit Admin
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="bg-white px-4 py-2 flex gap-2 border-b border-[#e0d8c8]">
+        {(["pending", "approved", "rejected"] as const).map((tab) => {
+          const count = volunteers.filter(v => tab === "pending" ? (v.status === "pending" || !v.status) : v.status === tab).length;
+          return (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 py-2 text-xs font-bold rounded-xl capitalize transition-all cursor-pointer ${
+                activeTab === tab
+                  ? "bg-[#2d5a27] text-white shadow-sm"
+                  : "bg-transparent text-[#5a5a4a] hover:bg-[#f5f0e8]"
+              }`}
+            >
+              {tab} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Volunteers List */}
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+        {filtered.length === 0 ? (
+          <div className="text-center py-12 bg-white/50 rounded-2xl border border-[#e0d8c8] text-[#5a5a4a] text-sm">
+            No applications in this category.
+          </div>
+        ) : (
+          filtered.map((v) => (
+            <div key={v.id} className="bg-white rounded-2xl p-4 border border-[#e0d8c8] space-y-4 hover:shadow-sm transition-shadow">
+              <div className="flex justify-between items-start">
+                <div>
+                  <h3 className="font-bold text-[#2a2a1a] text-base">{v.full_name || "Anonymous Volunteer"}</h3>
+                  <p className="text-xs text-[#5a5a4a] mt-0.5">{v.phone || "No phone linked"}</p>
+                </div>
+                <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase ${
+                  v.status === "approved" ? "bg-green-50 text-[#2d5a27] border border-green-200" : v.status === "rejected" ? "bg-red-50 text-red-700 border border-red-200" : "bg-amber-50 text-[#c47c1a] border border-amber-200"
+                }`}>
+                  {v.status || "pending"}
+                </span>
+              </div>
+
+              {/* Application details */}
+              <div className="grid grid-cols-2 gap-2 text-xs bg-[#f5f0e8]/50 p-2.5 rounded-xl border border-[#e0d8c8]/40">
+                <div>
+                  <span className="text-[#5a5a4a] block text-[10px]">Availability</span>
+                  <span className="font-semibold text-[#2a2a1a] capitalize">{v.availability === "full_time" ? "Full-Time ⚡" : v.availability === "part_time" ? "Part-Time 🛵" : "Not set"}</span>
+                </div>
+                <div>
+                  <span className="text-[#5a5a4a] block text-[10px]">Age Confirmed (18+)</span>
+                  <span className="font-semibold text-[#2a2a1a]">{v.ageConfirmed ? "Yes ✓" : "No ✗"}</span>
+                </div>
+              </div>
+
+              {/* Document Images */}
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-[#2a2a1a] block">Documents submitted:</span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <span className="text-[10px] text-[#5a5a4a] block font-medium">Govt ID:</span>
+                    {v.idDocUrl ? (
+                      <div
+                        onClick={() => setPreviewImage(v.idDocUrl || null)}
+                        className="h-24 bg-[#f5f0e8] rounded-xl border border-[#e0d8c8] overflow-hidden cursor-pointer relative group flex items-center justify-center shadow-sm"
+                      >
+                        <img src={v.idDocUrl} alt="ID Document" className="w-full h-full object-cover" />
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-semibold transition-opacity">
+                          Click to View
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="h-24 bg-[#f5f0e8] rounded-xl border border-[#e0d8c8] flex items-center justify-center text-xs text-[#b0aa98]">
+                        Not Uploaded
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[10px] text-[#5a5a4a] block font-medium">Driving License:</span>
+                    {v.licenseDocUrl ? (
+                      <div
+                        onClick={() => setPreviewImage(v.licenseDocUrl || null)}
+                        className="h-24 bg-[#f5f0e8] rounded-xl border border-[#e0d8c8] overflow-hidden cursor-pointer relative group flex items-center justify-center shadow-sm"
+                      >
+                        <img src={v.licenseDocUrl} alt="Driving License" className="w-full h-full object-cover" />
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-semibold transition-opacity">
+                          Click to View
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="h-24 bg-[#f5f0e8] rounded-xl border border-[#e0d8c8] flex items-center justify-center text-xs text-[#b0aa98]">
+                        Not Uploaded
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Actions */}
+              {(v.status === "pending" || !v.status) && (
+                <div className="flex gap-3 pt-2">
+                  <button
+                    onClick={() => setRejectId(v.id)}
+                    className="flex-1 h-10 border border-[#dc2626] text-[#dc2626] text-xs font-bold rounded-full transition-colors hover:bg-red-50 cursor-pointer"
+                  >
+                    Reject Application
+                  </button>
+                  <button
+                    onClick={() => handleApprove(v.id)}
+                    className="flex-1 h-10 bg-[#2d5a27] text-white text-xs font-bold rounded-full transition-colors hover:bg-[#20431b] cursor-pointer"
+                  >
+                    Approve Volunteer
+                  </button>
+                </div>
+              )}
+
+              {v.status === "rejected" && (
+                <div className="pt-2 text-xs text-red-700 italic bg-red-50 p-3 rounded-xl border border-red-200 space-y-2">
+                  <div><strong>Reason for Rejection:</strong> "{v.rejectionReason || "No reason given."}"</div>
+                  <button
+                    onClick={() => handleApprove(v.id)}
+                    className="w-full h-9 bg-[#2d5a27] text-white font-bold rounded-full transition-colors hover:bg-[#20431b] cursor-pointer"
+                  >
+                    Override & Approve Volunteer
+                  </button>
+                </div>
+              )}
+
+              {v.status === "approved" && (
+                <div className="pt-2 flex gap-3">
+                  <button
+                    onClick={() => setRejectId(v.id)}
+                    className="flex-1 h-10 border border-[#dc2626] text-[#dc2626] text-xs font-bold rounded-full transition-colors hover:bg-red-50 cursor-pointer"
+                  >
+                    Revoke & Reject Application
+                  </button>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Image Preview Modal */}
+      {previewImage && (
+        <div className="fixed inset-0 bg-black/80 z-[100] flex flex-col items-center justify-center p-4">
+          <button
+            onClick={() => setPreviewImage(null)}
+            className="absolute top-12 right-6 w-10 h-10 bg-white/20 hover:bg-white/40 text-white rounded-full flex items-center justify-center cursor-pointer"
+          >
+            <X size={20} />
+          </button>
+          <div className="max-w-full max-h-[80vh] overflow-hidden rounded-2xl border border-white/20">
+            <img src={previewImage} alt="Preview Document" className="max-w-full max-h-[80vh] object-contain" />
+          </div>
+        </div>
+      )}
+
+      {/* Rejection Modal */}
+      {rejectId && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-end">
+          <div className="bg-white w-full rounded-t-3xl p-6">
+            <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-5" />
+            <h3 className="text-[#2a2a1a] font-bold text-lg mb-2">Reject Application</h3>
+            <p className="text-[#5a5a4a] text-xs mb-4">Please provide a reason why this volunteer application is rejected.</p>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Driving License document is blurry/unreadable."
+              className="w-full h-24 p-3 border border-[#e0d8c8] rounded-2xl text-sm outline-none focus:border-[#dc2626] mb-5 bg-[#f5f0e8]/50"
+            />
+            <div className="flex gap-3">
+              <button
+                className="flex-1 h-12 text-[#5a5a4a] font-medium cursor-pointer"
+                onClick={() => {
+                  setRejectId(null);
+                  setReason("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                className="flex-1 h-12 bg-[#dc2626] text-white font-semibold rounded-full disabled:opacity-60 cursor-pointer"
+                disabled={!reason.trim()}
+                onClick={handleRejectSubmit}
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+
 
 // ─── Root App ─────────────────────────────────────────────────────────────────
 
@@ -3420,7 +3787,12 @@ export default function App() {
             setUser(profile);
             if (profile.role === "BUYER") setScreen("buyer-home");
             else if (profile.role === "SELLER") setScreen("seller-dashboard");
-            else if (profile.role === "VOLUNTEER") setScreen("volunteer-dashboard");
+            else if (profile.role === "VOLUNTEER") {
+              if (profile.status === "approved") setScreen("volunteer-dashboard");
+              else if (profile.status === "rejected") setScreen("volunteer-review");
+              else if (profile.status === "pending") setScreen("volunteer-review");
+              else setScreen("volunteer-registration");
+            }
           } else {
             // User exists but has no profile document yet, route to registration
             setUser({
@@ -3898,6 +4270,26 @@ export default function App() {
             }
           }}
           onLogout={handleLogout}
+        />
+      )}
+      {screen === "volunteer-registration" && (
+        <VolunteerRegistrationForm
+          user={user}
+          navigate={navigate}
+          showToast={showToast}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "volunteer-review" && (
+        <VolunteerReviewScreen
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "admin-panel" && (
+        <AdminPanel
+          onClose={() => navigate("login")}
+          showToast={showToast}
         />
       )}
 
