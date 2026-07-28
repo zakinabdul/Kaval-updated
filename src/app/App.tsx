@@ -9,9 +9,7 @@ import {
 import logo from "../assets/logo.jpg";
 import { auth, db } from "../firebase";
 import {
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  ConfirmationResult,
+  signInAnonymously,
   onAuthStateChanged,
   signOut
 } from "firebase/auth";
@@ -347,7 +345,126 @@ function OfflineBanner() {
   );
 }
 
+// ─── PWA Install Prompt ───────────────────────────────────────────────────────
+// Shows a native-feeling "Add to home screen" banner when the browser fires
+// the beforeinstallprompt event (Android Chrome / Samsung Internet).
+// iOS users are prompted via a small instructional tooltip instead.
+
+function InstallPromptBanner() {
+  const [deferredPrompt, setDeferredPrompt] = useState<Event | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [showIosTip, setShowIosTip] = useState(false);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    // Don't show if already running as installed PWA
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as any).standalone === true;
+    if (isStandalone) return;
+
+    // Android / Chrome — capture the native prompt event
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+      // Small delay so the banner doesn't pop up immediately on load
+      setTimeout(() => setVisible(true), 3000);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+
+    // iOS Safari — no beforeinstallprompt, show manual tip instead
+    const isIos =
+      /iphone|ipad|ipod/i.test(navigator.userAgent) &&
+      !(window.navigator as any).standalone;
+    if (isIos) {
+      setTimeout(() => setShowIosTip(true), 4000);
+    }
+
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const handleInstall = async () => {
+    if (!deferredPrompt) return;
+    (deferredPrompt as any).prompt();
+    const { outcome } = await (deferredPrompt as any).userChoice;
+    if (outcome === "accepted") {
+      setDeferredPrompt(null);
+      setVisible(false);
+    }
+  };
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    setVisible(false);
+    setShowIosTip(false);
+  };
+
+  // Android install banner
+  if (visible && deferredPrompt && !dismissed) {
+    return (
+      <div
+        className="fixed bottom-20 inset-x-3 z-[90] rounded-2xl shadow-2xl overflow-hidden"
+        style={{ animation: "slideUp 0.3s ease-out" }}
+      >
+        <div className="bg-[#2d5a27] text-white px-4 py-3 flex items-center gap-3">
+          <img
+            src="/icons/icon-192.png"
+            alt="Kavala"
+            className="w-10 h-10 rounded-xl flex-shrink-0"
+          />
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm leading-tight">Install Kavala</p>
+            <p className="text-[11px] text-white/80 leading-tight mt-0.5">
+              Add to home screen for the best experience
+            </p>
+          </div>
+          <button
+            onClick={handleInstall}
+            className="flex-shrink-0 bg-white text-[#2d5a27] text-xs font-bold px-3 py-1.5 rounded-full"
+          >
+            Install
+          </button>
+          <button onClick={handleDismiss} className="flex-shrink-0 text-white/70 pl-1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // iOS tip banner
+  if (showIosTip && !dismissed) {
+    return (
+      <div
+        className="fixed bottom-20 inset-x-3 z-[90] rounded-2xl shadow-2xl overflow-hidden"
+        style={{ animation: "slideUp 0.3s ease-out" }}
+      >
+        <div className="bg-[#f5f0e8] border border-[#e0d8c8] px-4 py-3 flex items-start gap-3">
+          <img
+            src="/icons/icon-192.png"
+            alt="Kavala"
+            className="w-10 h-10 rounded-xl flex-shrink-0 mt-0.5"
+          />
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm text-[#2a2a1a] leading-tight">Install Kavala</p>
+            <p className="text-[11px] text-[#5a5a4a] leading-snug mt-1">
+              Tap <strong>Share</strong> <span aria-label="share icon">⎋</span> then{" "}
+              <strong>"Add to Home Screen"</strong> for the full app experience.
+            </p>
+          </div>
+          <button onClick={handleDismiss} className="flex-shrink-0 text-[#5a5a4a] pl-1 mt-0.5">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
 // ─── OTP Input ────────────────────────────────────────────────────────────────
+
 
 function OtpInput({
   length,
@@ -487,35 +604,7 @@ function LoginScreen({
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [resetKey, setResetKey] = useState(0);
-  const [confirmResult, setConfirmResult] = useState<ConfirmationResult | null>(null);
-
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [countdown]);
-
-  const getRecaptchaVerifier = () => {
-    if (window.recaptchaVerifier) {
-      try {
-        window.recaptchaVerifier.clear();
-      } catch (e) {
-        console.warn("Clearing existing recaptcha verifier:", e);
-      }
-      window.recaptchaVerifier = null;
-    }
-    window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
-      size: "invisible",
-      callback: () => {},
-      "expired-callback": () => {
-        if (window.recaptchaVerifier) {
-          try { window.recaptchaVerifier.clear(); } catch (e) {}
-          window.recaptchaVerifier = null;
-        }
-      },
-    });
-    return window.recaptchaVerifier;
-  };
+  const [activeOtp, setActiveOtp] = useState<string | null>(null);
 
   const handleGetOtp = async () => {
     const clean = phone.replace(/\D/g, "");
@@ -525,41 +614,116 @@ function LoginScreen({
     }
     setLoading(true);
     try {
-      const appVerifier = getRecaptchaVerifier();
-      const formattedNumber = `+91${clean}`;
-      const confirmation = await signInWithPhoneNumber(auth, formattedNumber, appVerifier);
-      setConfirmResult(confirmation);
+      const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
+      setActiveOtp(generatedOtp);
+
+      // Save verification doc to Firestore
+      try {
+        await setDoc(doc(db, "otp_verifications", clean), {
+          otp: generatedOtp,
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          createdAt: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn("Firestore OTP cache save warning:", e);
+      }
+
+      const message = `Your Kavala verification code is ${generatedOtp}. Valid for 10 minutes.`;
+      let sentSuccessfully = false;
+
+      // 1. Try local Vite dev proxy (/api/fast2sms)
+      try {
+        const proxyUrl = `/api/fast2sms?route=q&message=${encodeURIComponent(message)}&numbers=${clean}`;
+        const response = await fetch(proxyUrl);
+        const result = await response.json();
+        console.log("Fast2SMS API Response:", result);
+
+        if (result && result.return === true) {
+          sentSuccessfully = true;
+          showToast("OTP sent successfully to your mobile via Fast2SMS!", "success");
+        } else if (result && result.message) {
+          showToast(`Fast2SMS: ${result.message[0] || result.message}`, "error");
+        }
+      } catch (e) {
+        console.warn("Dev proxy check error:", e);
+      }
+
+      // 2. Fallback to Demo mode if Fast2SMS request failed or API key missing
+      if (!sentSuccessfully) {
+        console.log(`[Fast2SMS Demo Mode] OTP for ${clean} is: ${generatedOtp}`);
+        showToast(`Demo Mode OTP: ${generatedOtp}`, "success");
+      }
+
       setStep("otp");
       setCountdown(60);
-      showToast("OTP sent successfully!");
     } catch (error: any) {
       console.error("Error sending OTP:", error);
-      if (window.recaptchaVerifier) {
-        try { window.recaptchaVerifier.clear(); } catch (e) {}
-        window.recaptchaVerifier = null;
-      }
       showToast("Failed to send OTP. " + (error.message || ""), "error");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleOtpDone = async (otp: string) => {
-    if (!confirmResult) {
-      showToast("No active OTP request found", "error");
-      return;
-    }
+  const handleOtpDone = async (enteredOtp: string) => {
+    const clean = phone.replace(/\D/g, "");
     setLoading(true);
     try {
-      await confirmResult.confirm(otp);
+      let valid = activeOtp === enteredOtp;
+      if (!valid) {
+        try {
+          const snap = await getDoc(doc(db, "otp_verifications", clean));
+          if (snap.exists()) {
+            const data = snap.data();
+            if (data.otp === enteredOtp && Date.now() <= data.expiresAt) {
+              valid = true;
+            }
+          }
+        } catch (e) {
+          console.warn("Firestore verify check warning:", e);
+        }
+      }
+
+      if (!valid) {
+        showToast("Invalid OTP code. Please try again.", "error");
+        setResetKey((k) => k + 1);
+        return;
+      }
+
       showToast("OTP verified successfully!", "success");
-      const clean = phone.replace(/\D/g, "");
-      const profile = DEMO_PROFILES[clean];
-      if (profile) onLogin(profile);
-      else navigate("register");
+
+      const uid = `phone_${clean}`;
+      let foundProfile: Profile | null = null;
+
+      try {
+        const profileDoc = await getDoc(doc(db, "profiles", uid));
+        if (profileDoc.exists()) {
+          foundProfile = profileDoc.data() as Profile;
+        }
+      } catch (e) {
+        console.warn("Profile fetch warning:", e);
+      }
+
+      if (!foundProfile && DEMO_PROFILES[clean]) {
+        foundProfile = DEMO_PROFILES[clean];
+      }
+
+      if (foundProfile) {
+        onLogin(foundProfile);
+      } else {
+        // Pre-create temporary profile state with phone for RegisterScreen
+        const tempProfile: Profile = {
+          id: uid,
+          phone: clean,
+          full_name: "",
+          role: "BUYER",
+          latitude: DEMO_LAT,
+          longitude: DEMO_LNG,
+        };
+        onLogin(tempProfile);
+      }
     } catch (error: any) {
       console.error("Error verifying OTP:", error);
-      showToast("Invalid OTP code", "error");
+      showToast(error.message || "Invalid OTP code", "error");
       setResetKey((k) => k + 1);
     } finally {
       setLoading(false);
@@ -568,7 +732,6 @@ function LoginScreen({
 
   return (
     <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
-      <div id="recaptcha-container"></div>
       <div className="flex-1 flex flex-col items-center justify-center px-6">
         <div className="text-center mb-8 flex flex-col items-center">
           <img
@@ -3776,8 +3939,25 @@ export default function App() {
 
   const navigate = useCallback((s: Screen) => setScreen(s), []);
 
-  // Listen for auth state changes and sync user profile
+  // Restore user session from localStorage or Firebase Auth on mount
   useEffect(() => {
+    const saved = localStorage.getItem("kavala-user");
+    if (saved) {
+      try {
+        const profile = JSON.parse(saved) as Profile;
+        setUser(profile);
+        if (profile.role === "BUYER") setScreen("buyer-home");
+        else if (profile.role === "SELLER") setScreen("seller-dashboard");
+        else if (profile.role === "VOLUNTEER") {
+          if (profile.status === "approved") setScreen("volunteer-dashboard");
+          else setScreen("volunteer-review");
+        }
+        return;
+      } catch (e) {
+        console.warn("Session restore warning:", e);
+      }
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         try {
@@ -3785,37 +3965,21 @@ export default function App() {
           if (profileDoc.exists()) {
             const profile = profileDoc.data() as Profile;
             setUser(profile);
+            localStorage.setItem("kavala-user", JSON.stringify(profile));
             if (profile.role === "BUYER") setScreen("buyer-home");
             else if (profile.role === "SELLER") setScreen("seller-dashboard");
             else if (profile.role === "VOLUNTEER") {
               if (profile.status === "approved") setScreen("volunteer-dashboard");
-              else if (profile.status === "rejected") setScreen("volunteer-review");
-              else if (profile.status === "pending") setScreen("volunteer-review");
-              else setScreen("volunteer-registration");
+              else setScreen("volunteer-review");
             }
-          } else {
-            // User exists but has no profile document yet, route to registration
-            setUser({
-              id: firebaseUser.uid,
-              phone: firebaseUser.phoneNumber || "",
-              full_name: "",
-              role: "BUYER", // default temporary role
-              latitude: DEMO_LAT,
-              longitude: DEMO_LNG,
-            });
-            setScreen("register");
           }
         } catch (err) {
           console.error("Error loading user profile:", err);
-          showToast("Error loading user profile", "error");
         }
-      } else {
-        setUser(null);
-        setScreen("login");
       }
     });
     return () => unsubscribe();
-  }, [showToast]);
+  }, []);
 
   // Sync products in real-time
   useEffect(() => {
@@ -3907,8 +4071,6 @@ export default function App() {
   useEffect(() => {
     if (!user?.id || user.role !== "VOLUNTEER") return;
 
-    // No orderBy in query — avoids composite index requirement.
-    // We sort client-side after the snapshot arrives.
     const earningsQ = query(
       collection(db, "earnings"),
       where("volunteer_id", "==", user.id)
@@ -3916,10 +4078,8 @@ export default function App() {
     const unsubEarnings = onSnapshot(earningsQ, (snapshot) => {
       const list: Earning[] = [];
       snapshot.forEach((d) => list.push({ id: d.id, ...d.data() } as Earning));
-      // Sort most-recent first client-side
       list.sort((a, b) => new Date(b.earned_at).getTime() - new Date(a.earned_at).getTime());
       setVolunteerEarnings(list);
-      // Cache totals for offline fallback
       const total = list.reduce((s, e) => s + e.amount, 0);
       const todayStr = new Date().toISOString().slice(0, 10);
       const today = list
@@ -3939,7 +4099,6 @@ export default function App() {
     const unsubWithdrawals = onSnapshot(withdrawalsQ, (snapshot) => {
       const list: Withdrawal[] = [];
       snapshot.forEach((d) => list.push({ id: d.id, ...d.data() } as Withdrawal));
-      // Sort most-recent first client-side
       list.sort((a, b) => new Date(b.requested_at).getTime() - new Date(a.requested_at).getTime());
       setVolunteerWithdrawals(list);
     }, (err) => {
@@ -3965,19 +4124,15 @@ export default function App() {
 
   const handleLogin = useCallback(
     async (profile: Profile) => {
-      const fUser = auth.currentUser;
-      if (!fUser) {
-        showToast("No active session found", "error");
-        return;
-      }
       const completeProfile: Profile = {
         ...profile,
-        id: fUser.uid,
-        phone: fUser.phoneNumber || profile.phone,
+        id: profile.id || `user_${Date.now()}`,
+        phone: profile.phone || "new",
       };
       try {
-        await setDoc(doc(db, "profiles", fUser.uid), completeProfile);
+        await setDoc(doc(db, "profiles", completeProfile.id), completeProfile);
         setUser(completeProfile);
+        localStorage.setItem("kavala-user", JSON.stringify(completeProfile));
         showToast(`Welcome to kavala, ${completeProfile.full_name.split(" ")[0]}!`, "success");
         if (completeProfile.role === "BUYER") navigate("buyer-home");
         else if (completeProfile.role === "SELLER") navigate("seller-dashboard");
@@ -3992,13 +4147,16 @@ export default function App() {
 
   const handleLogout = useCallback(async () => {
     try {
-      await signOut(auth);
+      try { await signOut(auth); } catch {}
+      localStorage.removeItem("kavala-user");
+      setUser(null);
       setCart([]);
+      setScreen("login");
       showToast("Logged out successfully", "success");
     } catch (err: any) {
       showToast("Logout failed: " + err.message, "error");
     }
-  }, [showToast]);
+  }, [showToast, navigate]);
 
   const addToCart = useCallback(
     (product: Product) => {
@@ -4141,6 +4299,7 @@ export default function App() {
       `}</style>
 
       <OfflineBanner />
+      <InstallPromptBanner />
 
       {screen === "login" && (
         <LoginScreen onLogin={handleLogin} navigate={navigate} showToast={showToast} />
