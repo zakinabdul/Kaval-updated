@@ -740,12 +740,12 @@ function LoginScreen({
 
           if (result && result.return === true) {
             sentSuccessfully = true;
-            showToast("OTP sent successfully to your mobile via Fast2SMS!", "success");
+            console.log("OTP sent successfully via Fast2SMS");
           } else if (result && result.demoMode) {
             console.log("Serverless endpoint in Demo Mode:", result.message);
           } else if (result && result.message) {
             const errMsg = Array.isArray(result.message) ? result.message[0] : result.message;
-            showToast(`Fast2SMS: ${errMsg}`, "error");
+            console.log(`Fast2SMS message: ${errMsg}`);
           }
         }
       } catch (e) {
@@ -765,10 +765,10 @@ function LoginScreen({
 
             if (result && result.return === true) {
               sentSuccessfully = true;
-              showToast("OTP sent successfully to your mobile via Fast2SMS!", "success");
+              console.log("OTP sent successfully via Fast2SMS (Dev Proxy)");
             } else if (result && result.message) {
               const errMsg = Array.isArray(result.message) ? result.message[0] : result.message;
-              showToast(`Fast2SMS: ${errMsg}`, "error");
+              console.log(`Fast2SMS Dev Proxy message: ${errMsg}`);
             }
           }
         } catch (e) {
