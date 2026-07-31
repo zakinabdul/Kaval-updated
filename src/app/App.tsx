@@ -347,13 +347,28 @@ export const SELLER_CATEGORY_CONFIG: Record<SellerCategory, { label: string; emo
   STATIONARY: { label: "Stationary", emoji: "📝" },
 };
 
+// ─── Theme palette (mirrors KavalaHyperlocalMarketplaceUI-main) ───────────────
+const G = {
+  primary: "#1E4D2B",
+  light: "#2D6A3F",
+  surface: "#EEF4F0",
+  muted: "#C8DDD0",
+  pale: "#F5F2EC",
+  border: "rgba(30,77,43,0.10)",
+};
+const A = {
+  primary: "#D97706",
+  light: "#FEF3C7",
+  dark: "#B45309",
+};
+
 const STATUS_COLORS: Record<OrderStatus, string> = {
   ORDER_REQUESTED: "bg-amber-100 text-amber-800 border-amber-300 font-bold",
   PENDING: "bg-amber-50 text-amber-700 border-amber-200",
   ACCEPTED: "bg-blue-50 text-blue-700 border-blue-200",
   READY: "bg-purple-50 text-purple-700 border-purple-200",
   OUT_FOR_DELIVERY: "bg-orange-50 text-orange-700 border-orange-200",
-  COMPLETED: "bg-green-50 text-[#2d5a27] border-green-200",
+  COMPLETED: "bg-green-50 text-[#1E4D2B] border-green-200",
   CANCELLED: "bg-gray-50 text-gray-500 border-gray-200",
 };
 
@@ -372,7 +387,8 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
-      className={`rounded-xl bg-gradient-to-r from-[#e0d8c8] via-[#ede8de] to-[#e0d8c8] animate-pulse ${className}`}
+      className={`rounded-2xl animate-pulse ${className}`}
+      style={{ background: `linear-gradient(90deg, ${G.muted} 0%, ${G.surface} 50%, ${G.muted} 100%)` }}
     />
   );
 }
@@ -380,9 +396,12 @@ function Skeleton({ className = "" }: { className?: string }) {
 function Toast({ message, type }: { message: string; type: "success" | "error" }) {
   return (
     <div
-      className={`px-5 py-3 rounded-2xl text-white text-sm font-medium shadow-lg ${type === "success" ? "bg-[#2d5a27]" : "bg-[#dc2626]"
-        }`}
-      style={{ animation: "slideUp 0.25s ease-out" }}
+      className="px-5 py-3 rounded-2xl text-white text-sm font-semibold shadow-lg"
+      style={{
+        background: type === "success" ? G.primary : "#DC2626",
+        boxShadow: type === "success" ? "0 8px 24px rgba(30,77,43,0.30)" : "0 8px 24px rgba(220,38,38,0.30)",
+        animation: "slideUp 0.25s ease-out",
+      }}
     >
       {message}
     </div>
@@ -467,28 +486,29 @@ function InstallPromptBanner() {
   if (visible && deferredPrompt && !dismissed) {
     return (
       <div
-        className="fixed bottom-20 inset-x-3 z-[90] rounded-2xl shadow-2xl overflow-hidden"
-        style={{ animation: "slideUp 0.3s ease-out" }}
+        className="fixed bottom-20 inset-x-3 z-[90] rounded-3xl shadow-2xl overflow-hidden"
+        style={{ animation: "slideUp 0.3s ease-out", boxShadow: "0 16px 48px rgba(30,77,43,0.24)" }}
       >
-        <div className="bg-[#2d5a27] text-white px-4 py-3 flex items-center gap-3">
+        <div className="px-4 py-3 flex items-center gap-3" style={{ background: G.primary }}>
           <img
             src="/icons/icon-192.png"
             alt="Kavala"
             className="w-10 h-10 rounded-xl flex-shrink-0"
           />
           <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm leading-tight">Install Kavala</p>
-            <p className="text-[11px] text-white/80 leading-tight mt-0.5">
+            <p className="font-bold text-sm text-white leading-tight" style={{ fontFamily: "Outfit, sans-serif" }}>Install Kavala</p>
+            <p className="text-[11px] text-white/75 leading-tight mt-0.5">
               Add to home screen for the best experience
             </p>
           </div>
           <button
             onClick={handleInstall}
-            className="flex-shrink-0 bg-white text-[#2d5a27] text-xs font-bold px-3 py-1.5 rounded-full"
+            className="flex-shrink-0 text-xs font-bold px-3 py-1.5 rounded-full"
+            style={{ background: "#fff", color: G.primary }}
           >
             Install
           </button>
-          <button onClick={handleDismiss} className="flex-shrink-0 text-white/70 pl-1">
+          <button onClick={handleDismiss} className="flex-shrink-0 text-white/60 pl-1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
@@ -500,23 +520,23 @@ function InstallPromptBanner() {
   if (showIosTip && !dismissed) {
     return (
       <div
-        className="fixed bottom-20 inset-x-3 z-[90] rounded-2xl shadow-2xl overflow-hidden"
+        className="fixed bottom-20 inset-x-3 z-[90] rounded-3xl shadow-2xl overflow-hidden"
         style={{ animation: "slideUp 0.3s ease-out" }}
       >
-        <div className="bg-[#f5f0e8] border border-[#e0d8c8] px-4 py-3 flex items-start gap-3">
+        <div className="px-4 py-3 flex items-start gap-3" style={{ background: G.pale, border: `1px solid ${G.border}` }}>
           <img
             src="/icons/icon-192.png"
             alt="Kavala"
             className="w-10 h-10 rounded-xl flex-shrink-0 mt-0.5"
           />
           <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm text-[#2a2a1a] leading-tight">Install Kavala</p>
-            <p className="text-[11px] text-[#5a5a4a] leading-snug mt-1">
+            <p className="font-bold text-sm leading-tight" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Install Kavala</p>
+            <p className="text-[11px] leading-snug mt-1" style={{ color: "#6B7280" }}>
               Tap <strong>Share</strong> <span aria-label="share icon">⎋</span> then{" "}
               <strong>"Add to Home Screen"</strong> for the full app experience.
             </p>
           </div>
-          <button onClick={handleDismiss} className="flex-shrink-0 text-[#5a5a4a] pl-1 mt-0.5">
+          <button onClick={handleDismiss} className="flex-shrink-0 pl-1 mt-0.5" style={{ color: "#6B7280" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
@@ -592,7 +612,15 @@ function OtpInput({
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           maxLength={1}
-          className="w-14 h-16 text-center text-3xl font-bold text-[#2d5a27] bg-[#f5f0e8] border-2 border-[#e0d8c8] rounded-xl outline-none transition-colors focus:border-[#2d5a27]"
+          className="w-14 h-16 text-center text-3xl font-black outline-none transition-all rounded-2xl"
+          style={{
+            background: "#fff",
+            color: G.primary,
+            boxShadow: v
+              ? `0 0 0 2.5px ${G.primary}, 0 4px 16px rgba(30,77,43,0.12)`
+              : `0 2px 10px rgba(30,77,43,0.08)`,
+            border: v ? "none" : `1.5px solid ${G.muted}`,
+          }}
         />
       ))}
     </div>
@@ -617,8 +645,8 @@ function BottomNav({
   ];
   return (
     <div
-      className="fixed bottom-0 inset-x-0 h-16 bg-white flex items-center justify-around z-40"
-      style={{ borderTop: "0.5px solid #e0d8c8" }}
+      className="fixed bottom-0 inset-x-0 h-16 bg-white flex items-center justify-around z-40 bottom-nav-safe"
+      style={{ borderTop: `1px solid ${G.border}`, boxShadow: "0 -4px 24px rgba(30,77,43,0.07)" }}
     >
       {tabs.map(({ key, label, Icon, screen: s }) => {
         const on = active === key;
@@ -631,20 +659,23 @@ function BottomNav({
             <div className="relative">
               <Icon
                 size={22}
-                color={on ? "#2d5a27" : "#5a5a4a"}
+                color={on ? G.primary : "#9CA3AF"}
                 strokeWidth={on ? 2.5 : 1.8}
               />
               {key === "sanchi" && cartCount > 0 && (
-                <span className="absolute -top-1.5 -right-2 bg-red-500 text-white text-[10px] font-bold min-w-[16px] h-4 rounded-full flex items-center justify-center px-[3px]">
+                <span className="absolute -top-1.5 -right-2 text-white text-[10px] font-black min-w-[16px] h-4 rounded-full flex items-center justify-center px-[3px]"
+                  style={{ background: A.primary }}>
                   {cartCount > 9 ? "9+" : cartCount}
                 </span>
               )}
             </div>
             <span
-              className={`text-[11px] font-medium ${on ? "text-[#2d5a27]" : "text-[#5a5a4a]"}`}
+              className="text-[11px] font-semibold"
+              style={{ color: on ? G.primary : "#9CA3AF" }}
             >
               {label}
             </span>
+            {on && <span className="w-1 h-1 rounded-full" style={{ background: G.primary }} />}
           </button>
         );
       })}
@@ -810,59 +841,83 @@ function LoginScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
-      <div className="flex-1 flex flex-col items-center justify-center px-6">
-        <div className="text-center mb-8 flex flex-col items-center">
-          <img
-            src={logo}
-            alt="kavala logo"
-            className="w-24 h-24 rounded-2xl mb-4 shadow-md object-cover border border-[#e0d8c8]"
-          />
-          <div className="text-5xl font-bold text-[#2d5a27] mb-2 tracking-tight">kavala.</div>
-          <div className="text-[#5a5a4a] text-sm">Your neighbourhood marketplace</div>
+    <div className="min-h-screen flex flex-col" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+        {/* Logo */}
+        <div className="mb-12 text-center">
+          <div className="inline-flex items-center gap-3 mb-3">
+            <div className="w-16 h-16 rounded-[20px] overflow-hidden flex-shrink-0 shadow-lg">
+              <img src={logo} alt="kavala logo" className="w-full h-full object-cover" />
+            </div>
+            <span className="text-[44px] font-black tracking-tight leading-none" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>kavala</span>
+          </div>
+          <p className="text-base font-medium" style={{ color: G.light }}>Your neighbourhood, connected.</p>
         </div>
 
-        <div className="w-full max-w-sm space-y-4">
+        <div className="w-full max-w-[360px]">
           {step === "phone" ? (
             <>
-              <div
-                className="flex items-center gap-3 bg-white px-4 rounded-xl"
-                style={{ height: 52, border: "0.5px solid #e0d8c8" }}
-              >
-                <span className="text-[#2a2a1a] font-semibold text-base select-none">+91</span>
-                <div className="w-px h-6 bg-[#e0d8c8]" />
+              <h2 className="text-2xl font-bold mb-1" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Enter your mobile number</h2>
+              <p className="text-base mb-7" style={{ color: "#6B7280" }}>We will send you a one-time password</p>
+
+              <div className="flex items-center rounded-2xl overflow-hidden mb-5"
+                style={{ background: "#fff", boxShadow: "0 4px 24px rgba(30,77,43,0.10)" }}>
+                <div className="flex items-center gap-2 px-4 py-4 flex-shrink-0">
+                  <span className="text-xl">🇮🇳</span>
+                  <span className="text-lg font-bold" style={{ color: G.primary }}>+91</span>
+                </div>
+                <div className="self-stretch w-px" style={{ background: G.muted }} />
                 <input
                   type="tel"
                   inputMode="numeric"
-                  placeholder="Mobile number"
+                  placeholder="98765 43210"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                   onKeyDown={(e) => e.key === "Enter" && handleGetOtp()}
-                  className="flex-1 bg-transparent text-[#2a2a1a] text-base outline-none placeholder:text-[#b0aa98]"
+                  className="flex-1 px-4 py-4 text-xl font-semibold outline-none bg-transparent"
+                  style={{ color: G.primary }}
                 />
               </div>
+
               <button
                 onClick={handleGetOtp}
                 disabled={loading}
-                className="w-full h-12 bg-[#2d5a27] text-white font-semibold rounded-full disabled:opacity-60 text-base"
+                className="w-full py-4 rounded-2xl text-lg font-bold text-white disabled:opacity-60 transition-all active:scale-[0.97]"
+                style={{
+                  background: loading ? G.muted : G.primary,
+                  boxShadow: loading ? "none" : "0 6px 22px rgba(30,77,43,0.28)",
+                }}
               >
                 {loading ? "Sending…" : "Get OTP"}
               </button>
             </>
           ) : (
-            <div className="space-y-5">
-              <div className="text-center space-y-0.5">
-                <p className="text-[#5a5a4a] text-sm">OTP sent to</p>
-                <p className="text-[#2a2a1a] font-semibold">+91 {phone}</p>
+            <div className="space-y-6">
+              <div className="text-center">
+                <div className="w-16 h-16 rounded-full mx-auto mb-5 flex items-center justify-center"
+                  style={{ background: G.surface }}>
+                  <span className="text-3xl">📱</span>
+                </div>
+                <h2 className="text-2xl font-bold mb-2" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Verify your number</h2>
+                <p className="text-base" style={{ color: "#6B7280" }}>
+                  OTP sent to <strong style={{ color: G.primary }}>+91 {phone}</strong>
+                </p>
               </div>
+
               <OtpInput length={6} onComplete={handleOtpDone} resetKey={resetKey} />
-              <p className="text-center text-[#5a5a4a] text-xs">OTP valid for 10 minutes</p>
+
+              <p className="text-center text-sm" style={{ color: "#6B7280" }}>OTP valid for 10 minutes</p>
+
               <div className="text-center">
                 {countdown > 0 ? (
-                  <span className="text-[#5a5a4a] text-sm">Resend in {countdown}s</span>
+                  <p className="text-base" style={{ color: "#6B7280" }}>
+                    Resend OTP in{" "}
+                    <span className="font-bold tabular-nums" style={{ color: A.dark }}>0:{String(countdown).padStart(2, "0")}</span>
+                  </p>
                 ) : (
                   <button
-                    className="text-[#2d5a27] text-sm font-medium underline underline-offset-2"
+                    className="text-base font-bold underline"
+                    style={{ color: G.primary }}
                     onClick={() => {
                       setCountdown(60);
                       setResetKey((k) => k + 1);
@@ -873,9 +928,11 @@ function LoginScreen({
                   </button>
                 )}
               </div>
+
               <button
                 onClick={() => setStep("phone")}
-                className="w-full text-[#5a5a4a] text-sm py-2"
+                className="w-full text-sm py-2 font-medium"
+                style={{ color: "#6B7280" }}
               >
                 ← Change number
               </button>
@@ -883,8 +940,9 @@ function LoginScreen({
           )}
         </div>
       </div>
-
-
+      <p className="text-center text-sm pb-8 px-6" style={{ color: "#9CA3AF" }}>
+        By continuing, you agree to Kavala's Terms & Privacy Policy
+      </p>
     </div>
   );
 }
@@ -1137,30 +1195,30 @@ function RegisterScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
-      <div className="bg-transparent flex items-center px-4 pt-6 pb-2">
-        <button onClick={() => navigate("login")} className="w-10 h-10 flex items-center justify-center" disabled={fetchingLocation}>
-          <ArrowLeft size={20} color="#2a2a1a" />
+    <div className="min-h-screen flex flex-col" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Header */}
+      <div className="flex items-center px-4 pt-6 pb-2" style={{ background: "transparent" }}>
+        <button onClick={() => navigate("login")} className="w-10 h-10 flex items-center justify-center rounded-2xl"
+          style={{ background: G.surface }} disabled={fetchingLocation}>
+          <ArrowLeft size={20} color={G.primary} />
         </button>
         <div className="flex-1 flex items-center justify-center gap-2">
-          <img
-            src={logo}
-            alt="kavala logo"
-            className="w-8 h-8 rounded-lg object-cover border border-[#e0d8c8]"
-          />
-          <span className="text-2xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
+          <div className="w-7 h-7 rounded-[10px] overflow-hidden flex-shrink-0">
+            <img src={logo} alt="kavala logo" className="w-full h-full object-cover" />
+          </div>
+          <span className="text-2xl font-black tracking-tight" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>kavala</span>
         </div>
         <div className="w-10" />
       </div>
 
       <div className="flex-1 px-5 py-4 overflow-y-auto space-y-5">
         <div>
-          <h1 className="text-xl font-bold text-[#2a2a1a]">Join kavala</h1>
-          <p className="text-[#5a5a4a] text-xs mt-0.5">Tell us about yourself</p>
+          <h1 className="text-2xl font-bold" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Join kavala</h1>
+          <p className="text-sm mt-0.5" style={{ color: "#6B7280" }}>Tell us about yourself</p>
         </div>
 
         <div>
-          <label className="text-[#2a2a1a] text-xs font-semibold block mb-1.5">
+          <label className="text-sm font-semibold block mb-1.5" style={{ color: G.primary }}>
             Full name
           </label>
           <input
@@ -1169,34 +1227,41 @@ function RegisterScreen({
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={fetchingLocation}
-            className="w-full h-11 bg-white rounded-xl px-4 text-[#2a2a1a] text-sm outline-none focus:border-[#2d5a27]"
-            style={{ border: "0.5px solid #e0d8c8" }}
+            className="w-full h-12 rounded-2xl px-4 text-sm outline-none"
+            style={{ background: "#fff", border: `1px solid ${G.border}`, color: "#1A2E1A", boxShadow: "0 2px 10px rgba(30,77,43,0.08)" }}
           />
         </div>
 
         <div>
-          <label className="text-[#2a2a1a] text-xs font-semibold block mb-2">
+          <label className="text-sm font-semibold block mb-2" style={{ color: G.primary }}>
             I am joining as
           </label>
-          <div className="space-y-2">
+          <div className="space-y-3">
             {roles.map(({ key, emoji, title, desc }) => (
               <button
                 key={key}
                 onClick={() => setRole(key)}
                 disabled={fetchingLocation}
-                className="w-full flex items-start gap-3 p-3 bg-white rounded-2xl text-left transition-all"
+                className="w-full flex items-center gap-4 p-4 rounded-3xl text-left transition-all"
                 style={{
-                  border: role === key ? "2px solid #2d5a27" : "0.5px solid #e0d8c8",
+                  background: role === key ? G.primary : "#fff",
+                  boxShadow: role === key ? "0 10px 32px rgba(30,77,43,0.28)" : "0 4px 18px rgba(30,77,43,0.08)",
+                  transform: role === key ? "translateY(-1px)" : "none",
+                  minHeight: 80,
                 }}
               >
-                <span className="text-xl mt-0.5 flex-shrink-0">{emoji}</span>
+                <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 text-2xl"
+                  style={{ background: role === key ? "rgba(255,255,255,0.18)" : G.surface }}>
+                  {emoji}
+                </div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-sm text-[#2a2a1a]">{title}</div>
-                  <div className="text-[#5a5a4a] text-xs mt-0.5 leading-tight">{desc}</div>
+                  <div className="font-bold text-base mb-0.5" style={{ color: role === key ? "#fff" : G.primary, fontFamily: "Outfit, sans-serif" }}>{title}</div>
+                  <div className="text-sm leading-snug" style={{ color: role === key ? "rgba(255,255,255,0.72)" : "#6B7280" }}>{desc}</div>
                 </div>
                 {role === key && (
-                  <div className="w-5 h-5 bg-[#2d5a27] rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Check size={11} color="white" strokeWidth={3} />
+                  <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
+                    style={{ background: "rgba(255,255,255,0.22)" }}>
+                    <Check size={14} color="#fff" strokeWidth={3} />
                   </div>
                 )}
               </button>
@@ -1206,245 +1271,134 @@ function RegisterScreen({
 
         {/* ─── Buyer Default Address Section ─── */}
         {role === "BUYER" && (
-          <div className="bg-white rounded-2xl p-4 space-y-3 border border-[#e0d8c8] animate-fadeIn">
-            <div className="border-b border-[#e0d8c8] pb-2">
-              <h3 className="text-[#2d5a27] font-bold text-sm">🏠 Set Default Delivery Address</h3>
-              <p className="text-[#5a5a4a] text-xs mt-0.5">This will be your default address for orders (you can change it later)</p>
+          <div className="rounded-3xl p-4 space-y-3 animate-fadeIn"
+            style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+            <div className="pb-2" style={{ borderBottom: `1px solid ${G.border}` }}>
+              <h3 className="font-bold text-sm" style={{ color: G.primary }}>🏠 Set Default Delivery Address</h3>
+              <p className="text-xs mt-0.5" style={{ color: "#6B7280" }}>This will be your default address for orders (you can change it later)</p>
             </div>
-
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
-                Delivery Address (Optional)
-              </label>
-              <textarea
-                placeholder="e.g. House No, Street Name, Landmark, Area"
-                value={defaultAddress}
-                onChange={(e) => setDefaultAddress(e.target.value)}
-                disabled={fetchingLocation}
-                rows={3}
-                className="w-full bg-[#f5f0e8] rounded-xl px-4 py-3 text-[#2a2a1a] text-sm outline-none resize-none"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              />
-              <p className="text-[#5a5a4a] text-[10px] mt-1">
-                You can add or change this address when placing orders
-              </p>
+              <label className="text-xs font-semibold block mb-1" style={{ color: G.primary }}>Delivery Address (Optional)</label>
+              <textarea placeholder="e.g. House No, Street Name, Landmark, Area" value={defaultAddress}
+                onChange={(e) => setDefaultAddress(e.target.value)} disabled={fetchingLocation} rows={3}
+                className="w-full rounded-2xl px-4 py-3 text-sm outline-none resize-none"
+                style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
+              <p className="text-[10px] mt-1" style={{ color: "#6B7280" }}>You can add or change this address when placing orders</p>
             </div>
           </div>
         )}
 
         {/* ─── Seller Onboarding Section ─── */}
         {role === "SELLER" && (
-          <div className="bg-white rounded-2xl p-4 space-y-4 border border-[#e0d8c8] animate-fadeIn">
-            <div className="border-b border-[#e0d8c8] pb-2">
-              <h3 className="text-[#2d5a27] font-bold text-sm">🏪 Seller Shop Onboarding</h3>
-              <p className="text-[#5a5a4a] text-xs mt-0.5">Setup your unique store handle and order preferences</p>
+          <div className="rounded-3xl p-4 space-y-4 animate-fadeIn"
+            style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+            <div className="pb-2" style={{ borderBottom: `1px solid ${G.border}` }}>
+              <h3 className="font-bold text-sm" style={{ color: G.primary }}>🏪 Seller Shop Onboarding</h3>
+              <p className="text-xs mt-0.5" style={{ color: "#6B7280" }}>Setup your unique store handle and order preferences</p>
             </div>
 
-            {/* Unique Shop Name */}
+            {/* Shop Name */}
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
-                Unique Shop Name (Store Handle)
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="e.g. Meera's Home Bakes"
-                  value={shopName}
-                  onChange={(e) => handleShopNameInput(e.target.value)}
-                  disabled={fetchingLocation}
-                  className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none focus:border-[#2d5a27]"
-                  style={{ border: "0.5px solid #e0d8c8" }}
-                />
-              </div>
+              <label className="text-xs font-semibold block mb-1" style={{ color: G.primary }}>Unique Shop Name (Store Handle)</label>
+              <input type="text" placeholder="e.g. Meera's Home Bakes" value={shopName}
+                onChange={(e) => handleShopNameInput(e.target.value)} disabled={fetchingLocation}
+                className="w-full h-11 rounded-xl px-4 text-sm outline-none"
+                style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
               <div className="mt-1 flex items-center gap-1.5 text-xs">
-                {checkingShopName ? (
-                  <span className="text-amber-600 font-medium">Checking availability…</span>
-                ) : isShopNameAvailable === true ? (
-                  <span className="text-green-700 font-bold flex items-center gap-1">
-                    <Check size={13} /> Unique shop name available!
-                  </span>
-                ) : isShopNameAvailable === false ? (
-                  <span className="text-red-600 font-bold">
-                    ✗ Shop name already taken. Please choose another.
-                  </span>
-                ) : (
-                  <span className="text-[#5a5a4a]">System will check if store name is unique</span>
-                )}
+                {checkingShopName ? <span style={{ color: A.primary }}>Checking…</span>
+                  : isShopNameAvailable === true ? <span className="font-bold flex items-center gap-1" style={{ color: G.light }}><Check size={13} /> Available!</span>
+                  : isShopNameAvailable === false ? <span className="font-bold" style={{ color: "#DC2626" }}>✗ Already taken.</span>
+                  : <span style={{ color: "#6B7280" }}>Will check uniqueness</span>}
               </div>
             </div>
 
-            {/* Location Selection */}
+            {/* Location */}
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
-                Shop Location Coordinates
-              </label>
-              <p className="text-[#5a5a4a] text-[10px] mb-2">
-                We need your exact location to show your shop to nearby buyers (20km radius)
-              </p>
-              
+              <label className="text-xs font-semibold block mb-1" style={{ color: G.primary }}>Shop Location Coordinates</label>
+              <p className="text-[10px] mb-2" style={{ color: "#6B7280" }}>We need your exact location to show your shop to nearby buyers (20km radius)</p>
               {!locationSet ? (
                 <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={handleGetCurrentLocation}
-                    disabled={fetchingLocation}
-                    className="w-full h-11 bg-[#2d5a27] text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    <MapPin size={16} />
-                    {fetchingLocation ? "Getting Location..." : "Use Current Location (Recommended)"}
+                  <button type="button" onClick={handleGetCurrentLocation} disabled={fetchingLocation}
+                    className="w-full h-11 font-semibold rounded-2xl text-sm flex items-center justify-center gap-2 disabled:opacity-60 text-white"
+                    style={{ background: G.primary, boxShadow: "0 4px 14px rgba(30,77,43,0.24)" }}>
+                    <MapPin size={16} />{fetchingLocation ? "Getting Location..." : "Use Current Location (Recommended)"}
                   </button>
-                  
                   <div className="relative">
-                    <div className="absolute inset-0 flex items-center">
-                      <div className="w-full border-t border-[#e0d8c8]"></div>
-                    </div>
-                    <div className="relative flex justify-center text-xs">
-                      <span className="bg-white px-2 text-[#5a5a4a]">or enter manually</span>
-                    </div>
+                    <div className="absolute inset-0 flex items-center"><div className="w-full border-t" style={{ borderColor: G.border }}></div></div>
+                    <div className="relative flex justify-center text-xs"><span className="px-2" style={{ background: "#fff", color: "#6B7280" }}>or enter manually</span></div>
                   </div>
-                  
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[#5a5a4a] text-[10px] block mb-1">Latitude</label>
-                      <input
-                        type="number"
-                        step="0.000001"
-                        placeholder="10.5276"
-                        value={manualLat}
-                        onChange={(e) => setManualLat(e.target.value)}
-                        disabled={fetchingLocation}
-                        className="w-full h-10 bg-[#f5f0e8] rounded-lg px-3 text-[#2a2a1a] text-xs outline-none"
-                        style={{ border: "0.5px solid #e0d8c8" }}
-                      />
+                      <label className="text-[10px] block mb-1" style={{ color: "#6B7280" }}>Latitude</label>
+                      <input type="number" step="0.000001" placeholder="10.5276" value={manualLat} onChange={(e) => setManualLat(e.target.value)} disabled={fetchingLocation}
+                        className="w-full h-10 rounded-xl px-3 text-xs outline-none" style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
                     </div>
                     <div>
-                      <label className="text-[#5a5a4a] text-[10px] block mb-1">Longitude</label>
-                      <input
-                        type="number"
-                        step="0.000001"
-                        placeholder="76.2144"
-                        value={manualLng}
-                        onChange={(e) => setManualLng(e.target.value)}
-                        disabled={fetchingLocation}
-                        className="w-full h-10 bg-[#f5f0e8] rounded-lg px-3 text-[#2a2a1a] text-xs outline-none"
-                        style={{ border: "0.5px solid #e0d8c8" }}
-                      />
+                      <label className="text-[10px] block mb-1" style={{ color: "#6B7280" }}>Longitude</label>
+                      <input type="number" step="0.000001" placeholder="76.2144" value={manualLng} onChange={(e) => setManualLng(e.target.value)} disabled={fetchingLocation}
+                        className="w-full h-10 rounded-xl px-3 text-xs outline-none" style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleManualLocationSet}
-                    disabled={fetchingLocation || !manualLat || !manualLng}
-                    className="w-full h-9 bg-white text-[#2d5a27] font-medium rounded-lg text-xs border border-[#2d5a27] disabled:opacity-40"
-                  >
-                    Set Manual Location
-                  </button>
+                  <button type="button" onClick={handleManualLocationSet} disabled={fetchingLocation || !manualLat || !manualLng}
+                    className="w-full h-9 font-medium rounded-xl text-xs border disabled:opacity-40"
+                    style={{ background: "#fff", color: G.primary, borderColor: G.primary }}>Set Manual Location</button>
                 </div>
               ) : (
-                <div className="bg-green-50 rounded-xl p-3 border border-green-200">
+                <div className="rounded-2xl p-3" style={{ background: "#DCFCE7", border: "1px solid #86EFAC" }}>
                   <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <Check size={14} className="text-[#2d5a27]" strokeWidth={3} />
-                      <span className="text-[#2d5a27] font-bold text-xs">Location Set!</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLocationSet(false);
-                        setLocationCoords(null);
-                        setManualLat("");
-                        setManualLng("");
-                      }}
-                      className="text-[#2d5a27] text-[10px] underline"
-                    >
-                      Change
-                    </button>
+                    <span className="font-bold text-xs flex items-center gap-1" style={{ color: G.light }}>
+                      <Check size={14} strokeWidth={3} />Location Set!
+                    </span>
+                    <button type="button" onClick={() => { setLocationSet(false); setLocationCoords(null); setManualLat(""); setManualLng(""); }}
+                      className="text-[10px] underline" style={{ color: G.primary }}>Change</button>
                   </div>
-                  <div className="text-[10px] text-[#5a5a4a] space-y-0.5">
+                  <div className="text-[10px] space-y-0.5" style={{ color: "#6B7280" }}>
                     <div>Lat: {locationCoords?.lat.toFixed(6)}</div>
                     <div>Lng: {locationCoords?.lng.toFixed(6)}</div>
                   </div>
-                  <a
-                    href={`https://www.google.com/maps?q=${locationCoords?.lat},${locationCoords?.lng}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[#2d5a27] text-[10px] underline mt-2 inline-block"
-                  >
-                    View on Google Maps →
-                  </a>
+                  <a href={`https://www.google.com/maps?q=${locationCoords?.lat},${locationCoords?.lng}`} target="_blank" rel="noopener noreferrer"
+                    className="text-[10px] underline mt-2 inline-block" style={{ color: G.primary }}>View on Google Maps →</a>
                 </div>
               )}
             </div>
 
-            {/* Location / Locality Address */}
+            {/* Shop Address */}
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
-                Shop Address / Neighborhood
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. West Fort, Thrissur"
-                value={locationAddress}
-                onChange={(e) => setLocationAddress(e.target.value)}
-                disabled={fetchingLocation}
-                className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              />
-              <p className="text-[#5a5a4a] text-[10px] mt-1">
+              <label className="text-xs font-semibold block mb-1" style={{ color: G.primary }}>Shop Address / Neighborhood</label>
+              <input type="text" placeholder="e.g. West Fort, Thrissur" value={locationAddress}
+                onChange={(e) => setLocationAddress(e.target.value)} disabled={fetchingLocation}
+                className="w-full h-11 rounded-xl px-4 text-sm outline-none"
+                style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
+              <p className="text-[10px] mt-1" style={{ color: "#6B7280" }}>
                 {locationSet ? "Auto-filled from GPS (you can edit)" : "Will auto-fill when you set location"}
               </p>
             </div>
 
-            {/* UPI ID for Payment Collection */}
+            {/* UPI ID */}
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
-                UPI ID for Payment Collection
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. yourname@paytm, 9876543210@upi"
-                value={upiId}
-                onChange={(e) => setUpiId(e.target.value.toLowerCase())}
-                disabled={fetchingLocation}
-                className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none font-mono"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              />
-              <p className="text-[#5a5a4a] text-[10px] mt-1">
-                💰 Buyers will scan your UPI QR code to pay for orders
-              </p>
+              <label className="text-xs font-semibold block mb-1" style={{ color: G.primary }}>UPI ID for Payment Collection</label>
+              <input type="text" placeholder="e.g. yourname@paytm, 9876543210@upi" value={upiId}
+                onChange={(e) => setUpiId(e.target.value.toLowerCase())} disabled={fetchingLocation}
+                className="w-full h-11 rounded-xl px-4 text-sm outline-none font-mono"
+                style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
+              <p className="text-[10px] mt-1" style={{ color: "#6B7280" }}>💰 Buyers will scan your UPI QR code to pay for orders</p>
             </div>
 
-            {/* Product Categories Checklist */}
+            {/* Product Categories */}
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1.5">
-                What type of products do you sell? (Checklist)
-              </label>
+              <label className="text-xs font-semibold block mb-1.5" style={{ color: G.primary }}>What type of products do you sell?</label>
               <div className="space-y-1.5">
-                {(
-                  Object.keys(SELLER_CATEGORY_CONFIG) as SellerCategory[]
-                ).map((catKey) => {
+                {(Object.keys(SELLER_CATEGORY_CONFIG) as SellerCategory[]).map((catKey) => {
                   const { label, emoji } = SELLER_CATEGORY_CONFIG[catKey];
                   const selected = selectedCategories.includes(catKey);
                   return (
-                    <button
-                      key={catKey}
-                      type="button"
-                      onClick={() => toggleCategory(catKey)}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all ${selected
-                          ? "bg-green-50 text-[#2d5a27] border-[#2d5a27]"
-                          : "bg-[#f5f0e8] text-[#5a5a4a] border-[#e0d8c8]"
-                        }`}
-                      style={{ border: selected ? "1.5px solid #2d5a27" : "0.5px solid #e0d8c8" }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span>{emoji}</span>
-                        <span>{label}</span>
-                      </div>
-                      <div
-                        className={`w-4 h-4 rounded flex items-center justify-center ${selected ? "bg-[#2d5a27] text-white" : "border border-[#b0aa98]"
-                          }`}
-                      >
-                        {selected && <Check size={10} strokeWidth={3} />}
+                    <button key={catKey} type="button" onClick={() => toggleCategory(catKey)}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all"
+                      style={{ background: selected ? G.surface : G.pale, border: selected ? `1.5px solid ${G.primary}` : `1px solid ${G.border}`, color: selected ? G.primary : "#6B7280" }}>
+                      <div className="flex items-center gap-2"><span>{emoji}</span><span>{label}</span></div>
+                      <div className="w-4 h-4 rounded flex items-center justify-center"
+                        style={{ background: selected ? G.primary : "transparent", border: selected ? "none" : `1px solid ${G.muted}` }}>
+                        {selected && <Check size={10} strokeWidth={3} color="#fff" />}
                       </div>
                     </button>
                   );
@@ -1454,53 +1408,34 @@ function RegisterScreen({
 
             {/* Order Acceptance Mode */}
             <div>
-              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1.5">
-                How should incoming orders be processed?
-              </label>
-              <div className="grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAcceptanceMode("DIRECT")}
-                  className={`p-3 rounded-xl text-left transition-all ${acceptanceMode === "DIRECT"
-                      ? "bg-green-50 border-2 border-[#2d5a27]"
-                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
-                    }`}
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-xs text-[#2a2a1a]">
+              <label className="text-xs font-semibold block mb-1.5" style={{ color: G.primary }}>How should incoming orders be processed?</label>
+              <div className="space-y-2">
+                <button type="button" onClick={() => setAcceptanceMode("DIRECT")}
+                  className="w-full p-3 rounded-2xl text-left transition-all"
+                  style={{ background: acceptanceMode === "DIRECT" ? G.surface : G.pale, border: acceptanceMode === "DIRECT" ? `2px solid ${G.primary}` : `1px solid ${G.border}` }}>
+                  <div className="flex items-center gap-1.5 font-bold text-xs" style={{ color: "#1A2E1A" }}>
                     <span>⚡ Direct Order Acceptance</span>
-                    {acceptanceMode === "DIRECT" && <Check size={12} className="text-[#2d5a27]" />}
+                    {acceptanceMode === "DIRECT" && <Check size={12} style={{ color: G.primary }} />}
                   </div>
-                  <p className="text-[#5a5a4a] text-[11px] mt-0.5 leading-snug">
-                    Buyer clicks Buy Now and order is placed directly into your active order queue.
-                  </p>
+                  <p className="text-[11px] mt-0.5 leading-snug" style={{ color: "#6B7280" }}>Buyer clicks Buy Now and order is placed directly into your active order queue.</p>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAcceptanceMode("PREBOOK")}
-                  className={`p-3 rounded-xl text-left transition-all ${acceptanceMode === "PREBOOK"
-                      ? "bg-amber-50 border-2 border-amber-600"
-                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
-                    }`}
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-xs text-[#2a2a1a]">
+                <button type="button" onClick={() => setAcceptanceMode("PREBOOK")}
+                  className="w-full p-3 rounded-2xl text-left transition-all"
+                  style={{ background: acceptanceMode === "PREBOOK" ? A.light : G.pale, border: acceptanceMode === "PREBOOK" ? `2px solid ${A.primary}` : `1px solid ${G.border}` }}>
+                  <div className="flex items-center gap-1.5 font-bold text-xs" style={{ color: "#1A2E1A" }}>
                     <span>⏳ Pre-Booking Approval Mode</span>
-                    {acceptanceMode === "PREBOOK" && <Check size={12} className="text-amber-600" />}
+                    {acceptanceMode === "PREBOOK" && <Check size={12} style={{ color: A.dark }} />}
                   </div>
-                  <p className="text-[#5a5a4a] text-[11px] mt-0.5 leading-snug">
-                    For homebaked cakes & custom food: Buyer end shows <b>"Order Requested - Waiting for confirmation"</b> until you approve.
-                  </p>
+                  <p className="text-[11px] mt-0.5 leading-snug" style={{ color: "#6B7280" }}>For homebaked cakes & custom food: Buyer end shows <b>"Order Requested - Waiting for confirmation"</b> until you approve.</p>
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        <button
-          onClick={handleSubmit}
-          disabled={fetchingLocation || (role === "SELLER" && isShopNameAvailable === false)}
-          className="w-full h-12 bg-[#2d5a27] text-white font-bold rounded-full text-sm mt-2 disabled:opacity-60"
-        >
+        <button onClick={handleSubmit} disabled={fetchingLocation || (role === "SELLER" && isShopNameAvailable === false)}
+          className="w-full py-4 rounded-2xl text-base font-bold text-white mt-2 disabled:opacity-60 transition-all active:scale-[0.97]"
+          style={{ background: fetchingLocation ? G.muted : G.primary, boxShadow: fetchingLocation ? "none" : "0 6px 22px rgba(30,77,43,0.28)" }}>
           {fetchingLocation ? "Getting Location…" : "Join kavala"}
         </button>
       </div>
@@ -1554,167 +1489,126 @@ function ShopModal({
       : `${distKm.toFixed(1)} km away`;
 
   return (
-    <div
-      className="fixed inset-0 bg-black/40 z-50 flex items-end"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white w-full rounded-t-3xl max-h-[92vh] overflow-y-auto flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-end" onClick={onClose}>
+      <div className="bg-white w-full rounded-t-[32px] max-h-[92vh] overflow-y-auto flex flex-col"
+        onClick={(e) => e.stopPropagation()}>
         {/* Header */}
-        <div
-          className="sticky top-0 bg-white pt-4 pb-3 px-5 z-20"
-          style={{ borderBottom: "0.5px solid #e0d8c8" }}
-        >
-          <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto mb-3" />
+        <div className="sticky top-0 bg-white pt-4 pb-3 px-5 z-20" style={{ borderBottom: `1px solid ${G.border}` }}>
+          <div className="w-8 h-1 rounded-full mx-auto mb-3" style={{ background: G.muted }} />
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-[#2d5a27] flex items-center justify-center text-white text-xl font-bold">
-                🏪
-              </div>
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-xl flex-shrink-0"
+                style={{ background: G.surface }}>🏪</div>
               <div>
-                <h3 className="text-[#2a2a1a] font-bold text-lg leading-snug">
+                <h3 className="font-bold text-lg leading-snug" style={{ color: "#1A2E1A" }}>
                   {seller.shop_name || seller.full_name}
                 </h3>
-                <div className="text-[#5a5a4a] text-xs flex items-center gap-2 mt-0.5">
+                <div className="text-xs flex items-center gap-2 mt-0.5" style={{ color: "#6B7280" }}>
                   <span>By {seller.full_name}</span>
                   <span>·</span>
-                  <span className="flex items-center gap-1 font-semibold text-[#2d5a27]">
+                  <span className="flex items-center gap-1 font-semibold" style={{ color: G.primary }}>
                     <MapPin size={11} /> {distLabel}
                   </span>
                 </div>
               </div>
             </div>
-            <button onClick={onClose} className="p-1">
-              <X size={22} color="#5a5a4a" />
-            </button>
+            <button onClick={onClose} className="p-1"><X size={22} color="#6B7280" /></button>
           </div>
-
           {/* Badges */}
           <div className="flex flex-wrap items-center gap-2 mt-3">
-            <div className="flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full text-xs font-bold">
-              <Star size={12} className="fill-amber-500 text-amber-500" />
+            <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold"
+              style={{ background: A.light, color: A.dark }}>
+              <Star size={12} className="fill-current" style={{ color: A.primary }} />
               <span>{avgRating} ({shopReviews.length} reviews)</span>
             </div>
-            <span
-              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                seller.order_acceptance_mode === "PREBOOK"
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-green-100 text-[#2d5a27]"
-              }`}
-            >
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
+              style={{
+                background: seller.order_acceptance_mode === "PREBOOK" ? A.light : G.surface,
+                color: seller.order_acceptance_mode === "PREBOOK" ? A.dark : G.primary,
+              }}>
               {seller.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking Mode" : "⚡ Direct Orders"}
             </span>
             {seller.location_address && (
-              <span className="text-xs text-[#5a5a4a] bg-[#f5f0e8] px-2.5 py-0.5 rounded-full">
+              <span className="text-xs px-2.5 py-0.5 rounded-full" style={{ background: G.pale, color: "#6B7280" }}>
                 📍 {seller.location_address}
               </span>
             )}
           </div>
-
           {/* Tabs */}
-          <div className="flex mt-4 bg-[#f5f0e8] rounded-full p-1 border border-[#e0d8c8]">
-            <button
-              onClick={() => setTab("products")}
-              className={`flex-1 h-9 rounded-full text-xs font-bold transition-all ${
-                tab === "products" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
-              }`}
-            >
-              Products ({shopProducts.length})
-            </button>
-            <button
-              onClick={() => setTab("reviews")}
-              className={`flex-1 h-9 rounded-full text-xs font-bold transition-all ${
-                tab === "reviews" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
-              }`}
-            >
-              Reviews & Ratings ({shopReviews.length})
-            </button>
+          <div className="flex mt-4 rounded-xl p-1" style={{ background: G.surface }}>
+            {(["products", "reviews"] as const).map((t) => (
+              <button key={t} onClick={() => setTab(t)}
+                className="flex-1 h-9 rounded-lg text-xs font-bold transition-all"
+                style={{
+                  background: tab === t ? "#fff" : "transparent",
+                  color: tab === t ? G.primary : "#6B7280",
+                  boxShadow: tab === t ? "0 2px 8px rgba(30,77,43,0.12)" : "none",
+                }}>
+                {t === "products" ? `Products (${shopProducts.length})` : `Reviews (${shopReviews.length})`}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4">
           {tab === "products" && (
-            <>
-              {shopProducts.length === 0 ? (
-                <div className="text-center py-12 text-[#5a5a4a]">
-                  <div className="text-4xl mb-2">🧺</div>
-                  <p className="text-sm font-semibold">No products listed by this shop yet</p>
-                </div>
-              ) : (
-                shopProducts.map((p) => (
-                  <ProductCard
-                    key={p.id}
-                    product={p}
-                    distKm={distKm}
-                    onAdd={() => addToCart(p)}
-                  />
-                ))
-              )}
-            </>
+            shopProducts.length === 0 ? (
+              <div className="text-center py-12" style={{ color: "#6B7280" }}>
+                <div className="text-4xl mb-2">🧺</div>
+                <p className="text-sm font-semibold">No products listed by this shop yet</p>
+              </div>
+            ) : (
+              shopProducts.map((p) => <ProductCard key={p.id} product={p} distKm={distKm} onAdd={() => addToCart(p)} />)
+            )
           )}
 
           {tab === "reviews" && (
             <div className="space-y-5">
-              {/* Write Review Form */}
-              <form onSubmit={handleReviewSubmit} className="bg-[#f5f0e8] rounded-2xl p-4 border border-[#e0d8c8] space-y-3">
-                <div className="font-bold text-xs text-[#2a2a1a]">Write a Review for {seller.shop_name || seller.full_name}</div>
+              <form onSubmit={handleReviewSubmit} className="rounded-2xl p-4 space-y-3"
+                style={{ background: G.pale, border: `1px solid ${G.border}` }}>
+                <div className="font-bold text-xs" style={{ color: "#1A2E1A" }}>Write a Review for {seller.shop_name || seller.full_name}</div>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setRatingInput(star)}
-                      className="p-1"
-                    >
-                      <Star
-                        size={22}
-                        className={star <= ratingInput ? "fill-amber-400 text-amber-400" : "text-gray-300"}
-                      />
+                    <button key={star} type="button" onClick={() => setRatingInput(star)} className="p-1">
+                      <Star size={22} className={star <= ratingInput ? "fill-current" : "text-gray-300"}
+                        style={{ color: star <= ratingInput ? A.primary : undefined }} />
                     </button>
                   ))}
-                  <span className="text-xs font-semibold text-[#5a5a4a] ml-2">{ratingInput} / 5 Stars</span>
+                  <span className="text-xs font-semibold ml-2" style={{ color: "#6B7280" }}>{ratingInput} / 5 Stars</span>
                 </div>
-                <textarea
-                  value={commentInput}
-                  onChange={(e) => setCommentInput(e.target.value)}
+                <textarea value={commentInput} onChange={(e) => setCommentInput(e.target.value)}
                   placeholder="Share your experience with this shop…"
-                  className="w-full h-18 bg-white rounded-xl p-3 text-xs outline-none resize-none border border-[#e0d8c8]"
-                />
-                <button
-                  type="submit"
-                  disabled={!commentInput.trim()}
-                  className="w-full h-10 bg-[#2d5a27] text-white font-bold rounded-full text-xs disabled:opacity-50"
-                >
+                  className="w-full h-20 rounded-2xl p-3 text-xs outline-none resize-none"
+                  style={{ background: "#fff", border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
+                <button type="submit" disabled={!commentInput.trim()}
+                  className="w-full h-10 font-bold rounded-2xl text-xs text-white disabled:opacity-50"
+                  style={{ background: G.primary, boxShadow: "0 4px 14px rgba(30,77,43,0.24)" }}>
                   Submit Review ⭐
                 </button>
               </form>
 
-              {/* Reviews List */}
               <div className="space-y-3">
-                <h4 className="font-bold text-xs text-[#2a2a1a] uppercase tracking-wide">Customer Reviews</h4>
+                <h4 className="font-bold text-xs uppercase tracking-wide" style={{ color: "#1A2E1A" }}>Customer Reviews</h4>
                 {shopReviews.length === 0 ? (
-                  <div className="text-center py-8 text-[#5a5a4a] bg-white rounded-2xl p-4 border border-[#e0d8c8]">
+                  <div className="text-center py-8 rounded-2xl p-4" style={{ background: "#fff", border: `1px solid ${G.border}`, color: "#6B7280" }}>
                     <div className="text-3xl mb-1">💬</div>
-                    <p className="text-xs font-medium">No reviews yet. Be the first to review this shop!</p>
+                    <p className="text-xs font-medium">No reviews yet. Be the first to review!</p>
                   </div>
                 ) : (
                   shopReviews.map((r) => (
-                    <div key={r.id} className="bg-white rounded-2xl p-4 border border-[#e0d8c8] space-y-1.5">
+                    <div key={r.id} className="rounded-2xl p-4 space-y-1.5"
+                      style={{ background: "#fff", border: `1px solid ${G.border}` }}>
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-[#2a2a1a]">{r.buyer_name}</span>
+                        <span className="font-bold text-xs" style={{ color: "#1A2E1A" }}>{r.buyer_name}</span>
                         <div className="flex items-center gap-0.5">
                           {[1, 2, 3, 4, 5].map((s) => (
-                            <Star
-                              key={s}
-                              size={12}
-                              className={s <= r.rating ? "fill-amber-400 text-amber-400" : "text-gray-200"}
-                            />
+                            <Star key={s} size={12}
+                              className={s <= r.rating ? "fill-current" : "text-gray-200"}
+                              style={{ color: s <= r.rating ? A.primary : undefined }} />
                           ))}
                         </div>
                       </div>
-                      <p className="text-xs text-[#5a5a4a] leading-relaxed">{r.comment}</p>
+                      <p className="text-xs leading-relaxed" style={{ color: "#6B7280" }}>{r.comment}</p>
                       <span className="text-[10px] text-gray-400 block">{timeAgo(r.created_at)}</span>
                     </div>
                   ))
@@ -1852,92 +1746,75 @@ function BuyerHome({
   ];
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] pb-20" style={{ fontFamily: "Inter, sans-serif" }}>
-      {/* Sticky header */}
-      <div
-        className="sticky top-0 bg-white z-30 px-4 pt-3 pb-2 space-y-2.5"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
-        <div className="flex items-center justify-between">
-          <span className="text-xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
-          <div className="flex items-center gap-3">
-            {locationLabel && (
-              <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
-                <MapPin size={11} color="#5a5a4a" />
-                <span>{locationLabel}</span>
-              </div>
+    <div className="min-h-screen pb-20" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Sticky header — green bg like the theme */}
+      <div className="sticky top-0 z-30" style={{ background: G.primary }}>
+        <div className="px-4 pt-5 pb-3">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              {locationLabel && (
+                <div className="flex items-center gap-1 mb-0.5">
+                  <MapPin size={12} color="rgba(255,255,255,0.6)" />
+                  <span className="text-xs text-white/60 font-medium">{locationLabel}</span>
+                </div>
+              )}
+              <span className="text-2xl font-black text-white tracking-tight" style={{ fontFamily: "Outfit, sans-serif" }}>
+                {lang === "en" ? `Hi, ${user?.full_name?.split(" ")[0] ?? "there"} 👋` : `ഹായ്, ${user?.full_name?.split(" ")[0] ?? ""} 👋`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={() => setLang(lang === "en" ? "ml" : "en")}
+                className="px-3 py-2 rounded-xl text-sm font-bold"
+                style={{ background: "rgba(255,255,255,0.18)", color: "#fff", minHeight: 40 }}>
+                {lang === "en" ? "മലയ" : "EN"}
+              </button>
+            </div>
+          </div>
+          {/* Search */}
+          <div className="flex items-center gap-3 px-4 py-3 rounded-2xl" style={{ background: "rgba(255,255,255,0.16)" }}>
+            <Search size={18} color="rgba(255,255,255,0.6)" className="flex-shrink-0" />
+            <input type="text" placeholder={lang === "en" ? "Search products, shops…" : "ഉൽപ്പന്നങ്ങൾ, കടകൾ തിരയുക…"}
+              value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+              className="flex-1 bg-transparent outline-none text-base font-medium text-white placeholder:text-white/50" />
+            {searchQuery && (
+              <button onClick={() => setSearchQuery("")} className="flex-shrink-0 text-white/60">
+                <X size={16} />
+              </button>
             )}
-            <button
-              onClick={() => setLang(lang === "en" ? "ml" : "en")}
-              className="text-xs bg-[#f5f0e8] text-[#2d5a27] font-semibold px-2.5 py-1 rounded-full"
-              style={{ border: "0.5px solid #e0d8c8" }}
-            >
-              {lang === "en" ? "EN" : "മലയ"}
-            </button>
           </div>
         </div>
-
-        {/* Search Bar for unique shop name / handle or product */}
-        <div className="relative">
-          <Search size={16} className="absolute left-3.5 top-3 text-[#5a5a4a]" />
-          <input
-            type="text"
-            placeholder="Search unique shop name, handle or product..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 bg-[#f5f0e8] rounded-full pl-9 pr-9 text-xs text-[#2a2a1a] outline-none border border-[#e0d8c8] focus:border-[#2d5a27]"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-2.5 w-5 h-5 flex items-center justify-center rounded-full bg-gray-200"
-            >
-              <X size={12} color="#5a5a4a" />
-            </button>
-          )}
-        </div>
-
-        {/* View Mode Selector: Products vs Shops */}
-        <div className="flex bg-[#f5f0e8] rounded-full p-0.5 border border-[#e0d8c8]">
-          <button
-            onClick={() => setViewMode("products")}
-            className={`flex-1 h-8 rounded-full text-xs font-bold transition-all ${
-              viewMode === "products" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
-            }`}
-          >
-            Nearby Products ({visibleProducts.length})
-          </button>
-          <button
-            onClick={() => setViewMode("shops")}
-            className={`flex-1 h-8 rounded-full text-xs font-bold transition-all ${
-              viewMode === "shops" ? "bg-white text-[#2d5a27] shadow-sm" : "text-[#5a5a4a]"
-            }`}
-          >
-            🏪 Shops ({nearbySellers.length})
-          </button>
+        {/* View Mode Toggle */}
+        <div className="px-4 pb-3">
+          <div className="flex rounded-xl p-1" style={{ background: "rgba(255,255,255,0.12)" }}>
+            {(["products", "shops"] as const).map((m) => (
+              <button key={m} onClick={() => setViewMode(m)}
+                className="flex-1 py-2.5 rounded-lg text-sm font-bold transition-all"
+                style={{
+                  background: viewMode === m ? "#fff" : "transparent",
+                  color: viewMode === m ? G.primary : "rgba(255,255,255,0.8)",
+                  boxShadow: viewMode === m ? "0 4px 14px rgba(30,77,43,0.20)" : "none",
+                }}>
+                {m === "products"
+                  ? (lang === "en" ? `Nearby Products (${visibleProducts.length})` : `അടുത്തുള്ള ഉൽപ്പന്നങ്ങൾ`)
+                  : (lang === "en" ? `🏪 Shops (${nearbySellers.length})` : `നാട്ടുകടകൾ`)}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Category pills if in products mode */}
+      {/* Category pills */}
       {viewMode === "products" && (
         <div className="px-4 pt-3 pb-1">
-          <div
-            className="flex gap-2 overflow-x-auto pb-1"
-            style={{ scrollbarWidth: "none", msOverflowStyle: "none" } as React.CSSProperties}
-          >
+          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" } as React.CSSProperties}>
             {cats.map((c) => (
-              <button
-                key={c}
-                onClick={() => setCat(c)}
-                className={`flex-shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold transition-colors ${
-                  cat === c
-                    ? "bg-[#2d5a27] text-white"
-                    : "bg-white text-[#2d5a27]"
-                }`}
+              <button key={c} onClick={() => setCat(c)}
+                className="flex-shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold transition-colors"
                 style={{
-                  border: "0.5px solid #2d5a27",
-                }}
-              >
+                  background: cat === c ? G.primary : "#fff",
+                  color: cat === c ? "#fff" : G.primary,
+                  boxShadow: cat === c ? "0 4px 14px rgba(30,77,43,0.24)" : "0 2px 8px rgba(30,77,43,0.08)",
+                }}>
                 {CAT_LABELS[c]}
               </button>
             ))}
@@ -1946,36 +1823,28 @@ function BuyerHome({
       )}
 
       {/* Content */}
-      <div className="px-4 space-y-4 pt-2">
+      <div className="px-4 space-y-4 pt-3">
         {loading ? (
-          <>
-            <ProductCardSkeleton />
-            <ProductCardSkeleton />
-          </>
+          <><ProductCardSkeleton /><ProductCardSkeleton /></>
         ) : viewMode === "products" ? (
           visibleProducts.length === 0 ? (
             <div className="flex flex-col items-center py-16 text-center">
               <span className="text-5xl mb-4">🌾</span>
-              <p className="text-[#2a2a1a] font-semibold text-base">No products matching your search nearby</p>
-              <p className="text-[#5a5a4a] text-xs mt-1">Try searching for a unique shop name or another category!</p>
+              <p className="font-semibold text-base" style={{ color: G.primary }}>No products nearby</p>
+              <p className="text-xs mt-1" style={{ color: "#6B7280" }}>Try searching for a unique shop name or another category!</p>
             </div>
           ) : (
             visibleProducts.map((p) => {
               const d = haversine(uLat, uLng, p.latitude, p.longitude);
               const sellerObj = sellers.find((s) => s.id === p.seller_id);
               return (
-                <div key={p.id} className="relative">
-                  <ProductCard
-                    product={p}
-                    distKm={d}
-                    onAdd={() => addToCart(p)}
-                  />
+                <div key={p.id}>
+                  <ProductCard product={p} distKm={d} onAdd={() => addToCart(p)} />
                   {sellerObj && (
-                    <button
-                      onClick={() => setSelectedShop(sellerObj)}
-                      className="mt-1 text-xs font-semibold text-[#2d5a27] underline flex items-center gap-1"
-                    >
-                      <Store size={12} /> View Shop ({sellerObj.shop_name || sellerObj.full_name}) & Reviews
+                    <button onClick={() => setSelectedShop(sellerObj)}
+                      className="mt-1.5 text-xs font-semibold underline flex items-center gap-1"
+                      style={{ color: G.light }}>
+                      <Store size={12} /> View {sellerObj.shop_name || sellerObj.full_name} & Reviews
                     </button>
                   )}
                 </div>
@@ -1983,12 +1852,11 @@ function BuyerHome({
             })
           )
         ) : (
-          /* Shops View */
           nearbySellers.length === 0 ? (
             <div className="flex flex-col items-center py-16 text-center">
               <span className="text-5xl mb-4">🏪</span>
-              <p className="text-[#2a2a1a] font-semibold text-base">No shops found within 20 km</p>
-              <p className="text-[#5a5a4a] text-xs mt-1">Check back soon as new local sellers join Kavala!</p>
+              <p className="font-semibold text-base" style={{ color: G.primary }}>No shops within 20 km</p>
+              <p className="text-xs mt-1" style={{ color: "#6B7280" }}>Check back soon as new local sellers join Kavala!</p>
             </div>
           ) : (
             nearbySellers.map((seller) => {
@@ -1996,58 +1864,46 @@ function BuyerHome({
               const sLng = seller.longitude ?? FALLBACK_LNG;
               const d = haversine(uLat, uLng, sLat, sLng);
               const shopRevs = reviews.filter((r) => r.seller_id === seller.id);
-              const avgR =
-                shopRevs.length > 0
-                  ? (shopRevs.reduce((sum, r) => sum + r.rating, 0) / shopRevs.length).toFixed(1)
-                  : "New";
-
+              const avgR = shopRevs.length > 0
+                ? (shopRevs.reduce((sum, r) => sum + r.rating, 0) / shopRevs.length).toFixed(1)
+                : "New";
               const shopItemCount = products.filter((p) => p.seller_id === seller.id).length;
-
               return (
-                <div
-                  key={seller.id}
-                  className="bg-white rounded-2xl p-4 space-y-3 border border-[#e0d8c8]"
-                >
+                <div key={seller.id} className="rounded-3xl p-4 space-y-3"
+                  style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-[#2d5a27] flex items-center justify-center text-white text-xl font-bold">
-                        🏪
-                      </div>
+                      <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-xl flex-shrink-0"
+                        style={{ background: G.surface }}>🏪</div>
                       <div>
-                        <div className="font-bold text-sm text-[#2a2a1a]">
-                          {seller.shop_name || seller.full_name}
-                        </div>
-                        <div className="text-xs text-[#5a5a4a] mt-0.5">
-                          Owner: {seller.full_name} · {seller.location_address || "Local area"}
+                        <div className="font-bold text-sm" style={{ color: "#1A2E1A" }}>{seller.shop_name || seller.full_name}</div>
+                        <div className="text-xs mt-0.5" style={{ color: "#6B7280" }}>
+                          {seller.full_name} · {seller.location_address || "Local area"}
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full text-xs font-bold">
-                      <Star size={11} className="fill-amber-400 text-amber-400" />
+                    <div className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
+                      style={{ background: A.light, color: A.dark }}>
+                      <Star size={11} className="fill-current" style={{ color: A.primary }} />
                       <span>{avgR}</span>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between text-xs pt-1 border-t border-[#f0eafe]">
+                  <div className="flex flex-wrap items-center justify-between text-xs pt-1" style={{ borderTop: `1px solid ${G.border}` }}>
                     <div className="flex items-center gap-2">
-                      <span className="text-[#5a5a4a]">📍 {d.toFixed(1)} km away</span>
-                      <span className="text-[#2d5a27] font-semibold">📦 {shopItemCount} items</span>
+                      <span style={{ color: "#6B7280" }}>📍 {d.toFixed(1)} km away</span>
+                      <span className="font-semibold" style={{ color: G.primary }}>📦 {shopItemCount} items</span>
                     </div>
-                    <span
-                      className={`font-semibold px-2 py-0.5 rounded-full text-[10px] ${
-                        seller.order_acceptance_mode === "PREBOOK"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-green-100 text-[#2d5a27]"
-                      }`}
-                    >
+                    <span className="font-semibold px-2 py-0.5 rounded-full text-[10px]"
+                      style={{
+                        background: seller.order_acceptance_mode === "PREBOOK" ? A.light : G.surface,
+                        color: seller.order_acceptance_mode === "PREBOOK" ? A.dark : G.primary,
+                      }}>
                       {seller.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking" : "⚡ Direct Orders"}
                     </span>
                   </div>
-
-                  <button
-                    onClick={() => setSelectedShop(seller)}
-                    className="w-full h-10 bg-[#2d5a27] text-white font-bold rounded-full text-xs flex items-center justify-center gap-1.5"
-                  >
+                  <button onClick={() => setSelectedShop(seller)}
+                    className="w-full h-11 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 text-white"
+                    style={{ background: G.primary, boxShadow: "0 4px 14px rgba(30,77,43,0.24)" }}>
                     <Store size={14} /> View Shop, Products & Reviews ({shopRevs.length}) →
                   </button>
                 </div>
@@ -2057,45 +1913,26 @@ function BuyerHome({
         )}
       </div>
 
-      {/* Volunteer CTA banner */}
+      {/* Volunteer CTA */}
       {!loading && (
-        <div
-          className="mx-4 mt-6 mb-4 bg-[#e8d5b0] rounded-2xl p-5"
-          style={{ border: "0.5px solid #d4c090" }}
-        >
-          <div className="text-base font-bold text-[#2a2a1a] mb-1">
-            Got a two-wheeler? 🛵
+        <div className="mx-4 mt-6 mb-4 rounded-3xl p-5"
+          style={{ background: A.light, border: `1px solid rgba(217,119,6,0.20)` }}>
+          <div className="text-base font-bold mb-1" style={{ color: "#1A2E1A" }}>Got a two-wheeler? 🛵</div>
+          <div className="text-sm mb-4 leading-relaxed" style={{ color: "#6B7280" }}>
+            Help your neighbors get their orders delivered and earn goodwill in your community.
           </div>
-          <div className="text-[#5a5a4a] text-sm mb-4 leading-relaxed">
-            Help your neighbors get their orders delivered and earn goodwill in your
-            community. Zero fees, pure impact.
-          </div>
-          <button
-            onClick={() => navigate("register")}
-            className="h-11 px-6 bg-[#c47c1a] text-white font-semibold rounded-full text-sm"
-          >
+          <button onClick={() => navigate("register")}
+            className="h-11 px-6 font-bold rounded-2xl text-sm text-white"
+            style={{ background: A.dark, boxShadow: `0 4px 14px rgba(180,83,9,0.28)` }}>
             Join as Volunteer 🛵
           </button>
         </div>
       )}
 
-      {/* Selected Shop Modal */}
       {selectedShop && (
-        <ShopModal
-          seller={selectedShop}
-          user={user}
-          products={products}
-          reviews={reviews}
-          distKm={haversine(
-            uLat,
-            uLng,
-            selectedShop.latitude ?? FALLBACK_LAT,
-            selectedShop.longitude ?? FALLBACK_LNG
-          )}
-          addToCart={addToCart}
-          onClose={() => setSelectedShop(null)}
-          onAddReview={onAddReview}
-        />
+        <ShopModal seller={selectedShop} user={user} products={products} reviews={reviews}
+          distKm={haversine(uLat, uLng, selectedShop.latitude ?? FALLBACK_LAT, selectedShop.longitude ?? FALLBACK_LNG)}
+          addToCart={addToCart} onClose={() => setSelectedShop(null)} onAddReview={onAddReview} />
       )}
 
       <BottomNav active="home" cartCount={cartCount} navigate={navigate} />
@@ -2105,7 +1942,7 @@ function BuyerHome({
 
 function ProductCardSkeleton() {
   return (
-    <div className="bg-white rounded-2xl overflow-hidden" style={{ border: "0.5px solid #e0d8c8" }}>
+    <div className="rounded-3xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
       <Skeleton className="w-full h-40" />
       <div className="p-4 space-y-2.5">
         <Skeleton className="h-4 w-3/4" />
@@ -2134,42 +1971,37 @@ function ProductCard({
   const available = product.is_in_stock && (product.stock_quantity === undefined || product.stock_quantity > 0);
 
   return (
-    <div className="bg-white rounded-2xl overflow-hidden" style={{ border: "0.5px solid #e0d8c8" }}>
-      <div className="relative h-40 bg-[#e8d5b0]">
+    <div className="rounded-3xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+      <div className="relative h-40" style={{ background: G.surface }}>
         {product.image_url ? (
-          <img
-            src={product.image_url}
-            alt={product.name}
-            className="w-full h-full object-cover"
-          />
+          <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-4xl">🛒</div>
         )}
-        <span
-          className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-xs font-semibold ${available
-              ? "bg-[#2d5a27] text-white"
-              : "bg-red-600 text-white"
-            }`}
-        >
+        <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-xs font-bold"
+          style={{
+            background: available ? G.primary : "#DC2626",
+            color: "#fff",
+            boxShadow: available ? "0 2px 8px rgba(30,77,43,0.30)" : "none",
+          }}>
           {available
-            ? product.stock_quantity !== undefined
-              ? `In Stock (${product.stock_quantity} left)`
-              : "In Stock"
+            ? product.stock_quantity !== undefined ? `In Stock (${product.stock_quantity} left)` : "In Stock"
             : "Out of Stock"}
         </span>
       </div>
       <div className="p-4">
-        <div className="text-[#2a2a1a] font-medium text-sm mb-1">{product.name}</div>
-        <div className="text-[#2d5a27] font-bold text-lg mb-1">₹{product.price}</div>
-        <div className="text-[#5a5a4a] text-xs mb-3">
+        <div className="font-semibold text-sm mb-1" style={{ color: "#1A2E1A" }}>{product.name}</div>
+        <div className="font-black text-xl mb-1" style={{ color: G.primary }}>₹{product.price}</div>
+        <div className="text-xs mb-3" style={{ color: "#6B7280" }}>
           {product.seller_name} · {distLabel}
         </div>
-        <button
-          onClick={onAdd}
-          disabled={!available}
-          className="w-full h-12 bg-[#2d5a27] text-white font-semibold rounded-full text-sm disabled:opacity-40 transition-opacity"
-        >
-          {available ? "Add to Sanchi" : "Out of Stock"}
+        <button onClick={onAdd} disabled={!available}
+          className="w-full py-3 font-bold rounded-2xl text-sm text-white disabled:opacity-40 transition-all active:scale-[0.97]"
+          style={{
+            background: available ? G.primary : G.muted,
+            boxShadow: available ? "0 6px 22px rgba(30,77,43,0.28)" : "none",
+          }}>
+          {available ? "Add to Sanchi 🛒" : "Out of Stock"}
         </button>
       </div>
     </div>
@@ -2276,108 +2108,86 @@ function SanchiScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] pb-20" style={{ fontFamily: "Inter, sans-serif" }}>
-      {/* Header */}
-      <div
-        className="sticky top-0 bg-white z-30 px-4 py-4 flex items-center gap-3"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
-        <button onClick={() => navigate("buyer-home")} className="w-10 h-10 flex items-center justify-center">
-          <ArrowLeft size={20} color="#2a2a1a" />
-        </button>
-        <span className="text-lg font-bold text-[#2a2a1a] flex-1">My Sanchi</span>
-        {cartCount > 0 && (
-          <span className="text-[#5a5a4a] text-sm">
-            {cartCount} item{cartCount !== 1 ? "s" : ""}
-          </span>
-        )}
+    <div className="min-h-screen pb-20" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Header — green like buyer home */}
+      <div className="flex-shrink-0 px-4 pt-5 pb-4" style={{ background: G.primary }}>
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate("buyer-home")} className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0"
+            style={{ background: "rgba(255,255,255,0.18)" }}>
+            <ArrowLeft size={20} color="#fff" />
+          </button>
+          <div>
+            <h1 className="text-2xl font-black text-white" style={{ fontFamily: "Outfit, sans-serif" }}>Sanchi 🛒</h1>
+            {cartCount > 0 && <p className="text-white/60 text-sm">{cartCount} item{cartCount !== 1 ? "s" : ""}</p>}
+          </div>
+        </div>
       </div>
 
       {cart.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
           <div className="text-6xl mb-5">🧺</div>
-          <h3 className="text-[#2a2a1a] font-bold text-lg mb-2">Your Sanchi is empty</h3>
-          <p className="text-[#5a5a4a] text-sm mb-6">
-            Start shopping locally!
-          </p>
-          <button
-            onClick={() => navigate("buyer-home")}
-            className="h-12 px-8 bg-[#2d5a27] text-white font-semibold rounded-full"
-          >
+          <h3 className="font-bold text-lg mb-2" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Your Sanchi is empty</h3>
+          <p className="text-sm mb-6" style={{ color: "#6B7280" }}>Start shopping locally!</p>
+          <button onClick={() => navigate("buyer-home")}
+            className="h-12 px-8 font-bold rounded-2xl text-white"
+            style={{ background: G.primary, boxShadow: "0 6px 22px rgba(30,77,43,0.28)" }}>
             Browse local sellers
           </button>
         </div>
       ) : (
         <div className="px-4 pt-4 space-y-3">
-          <p className="text-[#5a5a4a] text-xs font-semibold uppercase tracking-wide">
+          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: "#6B7280" }}>
             Items from {cart[0].sellerName}
           </p>
 
           {cart.map((item) => (
-            <div
-              key={item.productId}
-              className="bg-white rounded-2xl p-4 flex items-center gap-3"
-              style={{ border: "0.5px solid #e0d8c8" }}
-            >
-              <div className="w-12 h-12 rounded-xl bg-[#e8d5b0] flex-shrink-0 overflow-hidden">
-                {item.imageUrl ? (
-                  <img src={item.imageUrl} alt={item.productName} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-xl">🛒</div>
-                )}
+            <div key={item.productId} className="flex items-center gap-3 p-4 rounded-3xl"
+              style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+              <div className="w-12 h-12 rounded-2xl flex-shrink-0 overflow-hidden" style={{ background: G.surface }}>
+                {item.imageUrl
+                  ? <img src={item.imageUrl} alt={item.productName} className="w-full h-full object-cover" />
+                  : <div className="w-full h-full flex items-center justify-center text-xl">🛒</div>}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-[#2a2a1a] font-medium text-sm truncate">{item.productName}</div>
-                <div className="text-[#2d5a27] font-semibold text-sm">₹{item.unitPrice}</div>
+                <div className="font-semibold text-sm truncate" style={{ color: "#1A2E1A" }}>{item.productName}</div>
+                <div className="font-black text-base" style={{ color: G.primary }}>₹{item.unitPrice}</div>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
-                <button
-                  onClick={() => updateQty(item.productId, -1)}
-                  className="w-8 h-8 rounded-full bg-[#f5f0e8] flex items-center justify-center"
-                  style={{ border: "0.5px solid #e0d8c8" }}
-                >
-                  <Minus size={13} color="#2a2a1a" />
+                <button onClick={() => updateQty(item.productId, -1)}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: G.surface }}>
+                  <Minus size={14} color={G.primary} />
                 </button>
-                <span className="w-6 text-center text-[#2a2a1a] font-bold text-sm">
-                  {item.quantity}
-                </span>
-                <button
-                  onClick={() => updateQty(item.productId, 1)}
-                  className="w-8 h-8 rounded-full bg-[#2d5a27] flex items-center justify-center"
-                >
-                  <Plus size={13} color="white" />
+                <span className="w-6 text-center font-black text-sm" style={{ color: "#1A2E1A" }}>{item.quantity}</span>
+                <button onClick={() => updateQty(item.productId, 1)}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: G.primary }}>
+                  <Plus size={14} color="#fff" />
                 </button>
               </div>
             </div>
           ))}
 
           {/* Summary */}
-          <div
-            className="bg-white rounded-2xl p-4 space-y-3 mt-2"
-            style={{ border: "0.5px solid #e0d8c8" }}
-          >
-            <div className="font-semibold text-[#2a2a1a]">Order Summary</div>
-            <div className="flex justify-between text-sm text-[#5a5a4a]">
+          <div className="rounded-3xl p-4 space-y-3" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+            <div className="font-bold" style={{ color: G.primary }}>Order Summary</div>
+            <div className="flex justify-between text-sm" style={{ color: "#6B7280" }}>
               <span>Subtotal ({cartCount} items)</span>
               <span>₹{cartTotal}</span>
             </div>
-            <div className="flex justify-between text-sm text-[#5a5a4a]">
-              <span>Delivery</span>
-              <span className="text-[#2d5a27] font-semibold">Free</span>
+            <div className="flex justify-between text-sm">
+              <span style={{ color: "#6B7280" }}>Delivery</span>
+              <span className="font-semibold" style={{ color: G.light }}>Free</span>
             </div>
-            <div
-              className="pt-3 flex justify-between font-bold text-[#2a2a1a] text-base"
-              style={{ borderTop: "0.5px solid #e0d8c8" }}
-            >
-              <span>Total</span>
-              <span>₹{cartTotal}</span>
+            <div className="pt-3 flex justify-between font-bold" style={{ borderTop: `1px solid ${G.border}`, color: "#1A2E1A" }}>
+              <span className="text-base">Total</span>
+              <span className="text-2xl font-black" style={{ color: G.primary }}>₹{cartTotal}</span>
             </div>
           </div>
 
-          <button
-            onClick={() => setShowSheet(true)}
-            className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base"
-          >
+          <button onClick={() => setShowSheet(true)}
+            className="w-full py-4 font-bold rounded-2xl text-lg text-white"
+            style={{ background: G.primary, boxShadow: "0 6px 22px rgba(30,77,43,0.28)" }}>
             Place Order · ₹{cartTotal}
           </button>
         </div>
@@ -2387,160 +2197,82 @@ function SanchiScreen({
 
       {/* Checkout bottom sheet */}
       {showSheet && (
-        <div
-          className="fixed inset-0 bg-black/40 z-50 flex items-end"
-          onClick={() => setShowSheet(false)}
-        >
-          <div
-            className="bg-white w-full rounded-t-3xl p-6 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-8 h-1 bg-[#e0d8c8] rounded-full mx-auto" />
-            <h3 className="text-[#2a2a1a] font-bold text-lg">Confirm Order</h3>
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-end" onClick={() => setShowSheet(false)}>
+          <div className="bg-white w-full rounded-t-[32px] p-6 space-y-5" onClick={(e) => e.stopPropagation()}>
+            <div className="w-8 h-1 rounded-full mx-auto" style={{ background: G.muted }} />
+            <h3 className="font-bold text-xl" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Confirm Order</h3>
 
-            <div className="bg-[#f5f0e8] rounded-xl p-4 space-y-2">
+            <div className="rounded-2xl p-4 space-y-2" style={{ background: G.pale }}>
               {cart.map((item) => (
                 <div key={item.productId} className="flex justify-between text-sm">
-                  <span className="text-[#5a5a4a]">
-                    {item.productName} ×{item.quantity}
-                  </span>
-                  <span className="text-[#2a2a1a] font-medium">
-                    ₹{item.unitPrice * item.quantity}
-                  </span>
+                  <span style={{ color: "#6B7280" }}>{item.productName} ×{item.quantity}</span>
+                  <span className="font-semibold" style={{ color: "#1A2E1A" }}>₹{item.unitPrice * item.quantity}</span>
                 </div>
               ))}
-              <div
-                className="pt-2 flex justify-between font-bold text-[#2a2a1a]"
-                style={{ borderTop: "0.5px solid #e0d8c8" }}
-              >
-                <span>Total</span>
-                <span>₹{cartTotal}</span>
+              <div className="pt-2 flex justify-between font-bold" style={{ borderTop: `1px solid ${G.border}`, color: "#1A2E1A" }}>
+                <span>Total</span><span style={{ color: G.primary }}>₹{cartTotal}</span>
               </div>
             </div>
 
             <div>
-              <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">
-                Delivery address
-              </label>
-              
+              <label className="text-sm font-bold block mb-2" style={{ color: G.primary }}>Delivery address</label>
               <div className="space-y-2 mb-3">
                 {hasDefaultAddress && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddressMode("default");
-                      setAddress(user?.default_delivery_address || "");
-                      setCurrentLocation(null);
-                    }}
-                    className={`w-full p-3 rounded-xl text-left transition-all ${
-                      addressMode === "default"
-                        ? "bg-green-50 border-2 border-[#2d5a27]"
-                        : "bg-[#f5f0e8] border border-[#e0d8c8]"
-                    }`}
-                  >
+                  <button type="button" onClick={() => { setAddressMode("default"); setAddress(user?.default_delivery_address || ""); setCurrentLocation(null); }}
+                    className="w-full p-3 rounded-2xl text-left transition-all"
+                    style={{ background: addressMode === "default" ? G.surface : G.pale, border: addressMode === "default" ? `2px solid ${G.primary}` : `1px solid ${G.border}` }}>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="font-semibold text-xs text-[#2a2a1a]">
-                        🏠 Use Default Address
-                      </span>
-                      {addressMode === "default" && (
-                        <Check size={14} className="text-[#2d5a27]" strokeWidth={3} />
-                      )}
+                      <span className="font-bold text-xs" style={{ color: G.primary }}>🏠 Use Default Address</span>
+                      {addressMode === "default" && <Check size={14} strokeWidth={3} style={{ color: G.primary }} />}
                     </div>
-                    <p className="text-xs text-[#5a5a4a] leading-relaxed">
-                      {user?.default_delivery_address}
-                    </p>
+                    <p className="text-xs leading-relaxed" style={{ color: "#6B7280" }}>{user?.default_delivery_address}</p>
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setAddressMode("current");
-                    const location = await resolveCurrentLocation();
-                    if (location) {
-                      setCurrentLocation(location);
-                    } else {
-                      setAddressMode(hasDefaultAddress ? "default" : "new");
-                    }
-                  }}
-                  className={`w-full p-3 rounded-xl text-left transition-all ${
-                    addressMode === "current"
-                      ? "bg-blue-50 border-2 border-blue-600"
-                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
-                  }`}
-                >
+                <button type="button" onClick={async () => {
+                  setAddressMode("current");
+                  const location = await resolveCurrentLocation();
+                  if (location) setCurrentLocation(location);
+                  else setAddressMode(hasDefaultAddress ? "default" : "new");
+                }}
+                  className="w-full p-3 rounded-2xl text-left transition-all"
+                  style={{ background: addressMode === "current" ? "#EFF6FF" : G.pale, border: addressMode === "current" ? "2px solid #2563EB" : `1px solid ${G.border}` }}>
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold text-xs text-[#2a2a1a]">
-                      📍 Use Current Location
-                    </span>
-                    {addressMode === "current" && (
-                      <Check size={14} className="text-blue-700" strokeWidth={3} />
-                    )}
+                    <span className="font-bold text-xs" style={{ color: "#1A2E1A" }}>📍 Use Current Location</span>
+                    {addressMode === "current" && <Check size={14} strokeWidth={3} color="#2563EB" />}
                   </div>
-                  <p className="text-xs text-[#5a5a4a] leading-relaxed">
-                    Deliver to where you are right now.
-                  </p>
+                  <p className="text-xs" style={{ color: "#6B7280" }}>Deliver to where you are right now.</p>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddressMode("new");
-                    setAddress("");
-                    setCurrentLocation(null);
-                  }}
-                  className={`w-full p-3 rounded-xl text-left transition-all ${
-                    addressMode === "new"
-                      ? "bg-green-50 border-2 border-[#2d5a27]"
-                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
-                  }`}
-                >
+                <button type="button" onClick={() => { setAddressMode("new"); setAddress(""); setCurrentLocation(null); }}
+                  className="w-full p-3 rounded-2xl text-left transition-all"
+                  style={{ background: addressMode === "new" ? G.surface : G.pale, border: addressMode === "new" ? `2px solid ${G.primary}` : `1px solid ${G.border}` }}>
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs text-[#2a2a1a]">
-                      📝 Enter New Address
-                    </span>
-                    {addressMode === "new" && (
-                      <Check size={14} className="text-[#2d5a27]" strokeWidth={3} />
-                    )}
+                    <span className="font-bold text-xs" style={{ color: "#1A2E1A" }}>📝 Enter New Address</span>
+                    {addressMode === "new" && <Check size={14} strokeWidth={3} style={{ color: G.primary }} />}
                   </div>
                 </button>
               </div>
 
               {(addressMode === "new" || (!hasDefaultAddress && addressMode !== "current")) && (
-                <textarea
-                  placeholder="House no., street, landmark…"
-                  value={address}
+                <textarea placeholder="House no., street, landmark…" value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full h-20 bg-[#f5f0e8] rounded-xl px-4 py-3 text-[#2a2a1a] text-sm outline-none resize-none focus:outline-none"
-                  style={{ border: "0.5px solid #e0d8c8" }}
-                />
+                  className="w-full h-20 rounded-2xl px-4 py-3 text-sm outline-none resize-none"
+                  style={{ background: G.pale, border: `1px solid ${G.border}`, color: "#1A2E1A" }} />
               )}
 
               {addressMode === "current" && currentLocation && (
-                <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3 space-y-2">
+                <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50 p-3 space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-blue-800">
                     <span>Current location selected</span>
-                    <a
-                      href={buildGoogleMapsUrl(currentLocation.lat, currentLocation.lng)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline"
-                    >
-                      Open map
-                    </a>
+                    <a href={buildGoogleMapsUrl(currentLocation.lat, currentLocation.lng)} target="_blank" rel="noopener noreferrer" className="underline">Open map</a>
                   </div>
-                  <div className="text-[11px] text-blue-700">
-                    Lat: {currentLocation.lat.toFixed(6)} | Lng: {currentLocation.lng.toFixed(6)}
-                  </div>
+                  <div className="text-[11px] text-blue-700">Lat: {currentLocation.lat.toFixed(6)} | Lng: {currentLocation.lng.toFixed(6)}</div>
                 </div>
               )}
             </div>
 
-            <button
-              onClick={handleConfirm}
-              disabled={placing}
-              className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base disabled:opacity-60"
-            >
+            <button onClick={handleConfirm} disabled={placing}
+              className="w-full py-4 font-bold rounded-2xl text-lg text-white disabled:opacity-60"
+              style={{ background: placing ? G.muted : G.primary, boxShadow: placing ? "none" : "0 6px 22px rgba(30,77,43,0.28)" }}>
               {placing ? "Placing order…" : "Confirm Order"}
             </button>
           </div>
@@ -2549,8 +2281,6 @@ function SanchiScreen({
     </div>
   );
 }
-
-// ─── Profile / Order Tracking ─────────────────────────────────────────────────
 
 function ProfileScreen({
   user,
@@ -2564,64 +2294,43 @@ function ProfileScreen({
   onLogout: () => void;
 }) {
   return (
-    <div className="min-h-screen bg-[#f5f0e8] pb-20" style={{ fontFamily: "Inter, sans-serif" }}>
-      <div
-        className="sticky top-0 bg-white z-30 px-4 py-4"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
-        <span className="text-lg font-bold text-[#2a2a1a]">My Profile</span>
-      </div>
-
-      <div className="px-4 pt-6 space-y-6">
-        {/* Avatar row */}
+    <div className="min-h-screen pb-20" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Green header */}
+      <div className="px-4 pt-5 pb-5" style={{ background: G.primary }}>
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-[#2d5a27] flex items-center justify-center flex-shrink-0">
-            <span className="text-white text-xl font-bold">
-              {user ? initials(user.full_name) : "?"}
-            </span>
+          <div className="w-16 h-16 rounded-full flex items-center justify-center flex-shrink-0"
+            style={{ background: "rgba(255,255,255,0.20)", boxShadow: "0 0 0 3px rgba(255,255,255,0.14)" }}>
+            <span className="text-white text-xl font-black">{user ? initials(user.full_name) : "?"}</span>
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-[#2a2a1a] font-bold text-lg">{user?.full_name ?? "Guest"}</div>
-            <div className="text-[#5a5a4a] text-sm">+91 {user?.phone}</div>
+            <div className="text-white font-bold text-lg" style={{ fontFamily: "Outfit, sans-serif" }}>{user?.full_name ?? "Guest"}</div>
+            <div className="text-white/60 text-sm">+91 {user?.phone}</div>
           </div>
-          <button className="w-10 h-10 flex items-center justify-center">
-            <Edit3 size={18} color="#5a5a4a" />
+          <button onClick={onLogout}
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold"
+            style={{ background: "rgba(255,255,255,0.18)", color: "#fff" }}>
+            Sign out
           </button>
         </div>
+      </div>
 
-        {/* Orders */}
-        <div>
-          <h3 className="text-[#2a2a1a] font-bold text-base mb-3">My Orders</h3>
-          {orders.length === 0 ? (
-            <div
-              className="bg-white rounded-2xl p-8 text-center"
-              style={{ border: "0.5px solid #e0d8c8" }}
-            >
-              <div className="text-4xl mb-3">🧺</div>
-              <p className="text-[#5a5a4a] text-sm mb-4">No orders yet</p>
-              <button
-                onClick={() => navigate("buyer-home")}
-                className="h-10 px-6 bg-[#2d5a27] text-white rounded-full text-sm font-semibold"
-              >
-                Browse local sellers
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {orders.map((o) => (
-                <OrderTrackCard key={o.id} order={o} />
-              ))}
-            </div>
-          )}
-        </div>
-
-        <button
-          onClick={onLogout}
-          className="w-full h-12 rounded-full text-[#5a5a4a] font-medium"
-          style={{ border: "0.5px solid #e0d8c8" }}
-        >
-          Sign out
-        </button>
+      <div className="px-4 pt-5 space-y-5">
+        <h3 className="font-bold text-base" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>My Orders</h3>
+        {orders.length === 0 ? (
+          <div className="rounded-3xl p-8 text-center" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+            <div className="text-4xl mb-3">🧺</div>
+            <p className="text-sm mb-4" style={{ color: "#6B7280" }}>No orders yet</p>
+            <button onClick={() => navigate("buyer-home")}
+              className="h-10 px-6 rounded-2xl text-sm font-bold text-white"
+              style={{ background: G.primary, boxShadow: "0 4px 14px rgba(30,77,43,0.24)" }}>
+              Browse local sellers
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {orders.map((o) => <OrderTrackCard key={o.id} order={o} />)}
+          </div>
+        )}
       </div>
 
       <BottomNav active="profile" cartCount={0} navigate={navigate} />
@@ -2630,50 +2339,37 @@ function ProfileScreen({
 }
 
 function OrderTrackCard({ order }: { order: Order }) {
-  const showOtp =
-    order.status === "READY" || order.status === "OUT_FOR_DELIVERY";
-
+  const showOtp = order.status === "READY" || order.status === "OUT_FOR_DELIVERY";
   return (
-    <div
-      className="bg-white rounded-2xl p-4 space-y-2"
-      style={{ border: "0.5px solid #e0d8c8" }}
-    >
+    <div className="rounded-3xl p-4 space-y-2" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
       <div className="flex items-start justify-between">
         <div>
-          <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
-          <div className="text-[#5a5a4a] text-xs mt-0.5">
+          <span className="font-bold text-sm" style={{ color: "#1A2E1A" }}>{order.id}</span>
+          <div className="text-xs mt-0.5" style={{ color: "#6B7280" }}>
             {order.seller_name} · {timeAgo(order.created_at)}
           </div>
         </div>
-        <span
-          className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${STATUS_COLORS[order.status]}`}
-        >
+        <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${STATUS_COLORS[order.status]}`}>
           {STATUS_LABELS[order.status]}
         </span>
       </div>
-      <div className="text-[#5a5a4a] text-xs">
+      <div className="text-xs" style={{ color: "#6B7280" }}>
         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
       </div>
-
       {order.status === "ORDER_REQUESTED" && (
-        <div className="bg-amber-50 rounded-xl p-3 text-xs text-amber-800 border border-amber-200 mt-2">
-          <div className="font-bold flex items-center gap-1.5">
-            <span>⏳ Order Requested — Waiting for confirmation</span>
-          </div>
-          <p className="mt-1 text-[11px] text-amber-700 leading-relaxed">
-            This seller requires pre-booking (e.g. for custom food/cakes). Your request has been sent and is awaiting seller approval.
+        <div className="rounded-2xl p-3 text-xs mt-2" style={{ background: A.light, border: `1px solid rgba(217,119,6,0.25)`, color: A.dark }}>
+          <div className="font-bold flex items-center gap-1.5 mb-1">⏳ Order Requested — Waiting for confirmation</div>
+          <p className="leading-relaxed" style={{ color: A.dark, opacity: 0.85 }}>
+            This seller requires pre-booking. Your request has been sent and is awaiting seller approval.
           </p>
         </div>
       )}
-
       <div className="flex items-center justify-between pt-1">
-        <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+        <span className="font-black text-base" style={{ color: G.primary }}>₹{order.total_amount}</span>
         {showOtp && order.otp && (
-          <div className="flex items-center gap-2 bg-purple-50 rounded-xl px-3 py-1.5" style={{ border: "0.5px solid #d8b4fe" }}>
-            <span className="text-xs text-purple-600 font-medium">OTP</span>
-            <span className="text-base font-bold text-purple-700 tracking-[0.2em]">
-              {order.otp}
-            </span>
+          <div className="flex items-center gap-2 rounded-2xl px-3 py-1.5" style={{ background: "#F3F0FF", border: "1px solid #DDD6FE" }}>
+            <span className="text-xs font-medium" style={{ color: "#7C3AED" }}>OTP</span>
+            <span className="text-base font-black tracking-[0.2em]" style={{ color: "#6D28D9" }}>{order.otp}</span>
           </div>
         )}
       </div>
@@ -2681,113 +2377,75 @@ function OrderTrackCard({ order }: { order: Order }) {
   );
 }
 
-// ─── Seller Dashboard ─────────────────────────────────────────────────────────
-
 function SellerDashboard({
-  user,
-  products,
-  orders,
-  navigate,
-  showToast,
-  onToggleStock,
-  onAddProduct,
-  onUpdateOrderStatus,
-  onLogout,
+  user, products, orders, navigate, showToast,
+  onToggleStock, onAddProduct, onUpdateOrderStatus, onLogout,
 }: {
-  user: Profile | null;
-  products: Product[];
-  orders: Order[];
-  navigate: (s: Screen) => void;
-  showToast: (m: string, t?: "success" | "error") => void;
-  onToggleStock: (id: string) => void;
-  onAddProduct: (p: Product) => void;
-  onUpdateOrderStatus: (id: string, s: OrderStatus) => void;
-  onLogout: () => void;
+  user: Profile | null; products: Product[]; orders: Order[];
+  navigate: (s: Screen) => void; showToast: (m: string, t?: "success" | "error") => void;
+  onToggleStock: (id: string) => void; onAddProduct: (p: Product) => void;
+  onUpdateOrderStatus: (id: string, s: OrderStatus) => void; onLogout: () => void;
 }) {
   const [tab, setTab] = useState<"products" | "orders">("products");
   const [addOpen, setAddOpen] = useState(false);
 
-  const pending = orders.filter((o) =>
-    ["PENDING", "ACCEPTED", "ORDER_REQUESTED"].includes(o.status)
-  ).length;
-
+  const pending = orders.filter((o) => ["PENDING", "ACCEPTED", "ORDER_REQUESTED"].includes(o.status)).length;
   const requestedOrders = orders.filter((o) => o.status === "ORDER_REQUESTED");
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
-      {/* Header */}
-      <div
-        className="bg-white px-4 pt-12 pb-4"
-        style={{ borderBottom: "0.5px solid #e0d8c8" }}
-      >
-        <div className="flex items-start justify-between mb-3">
+    <div className="min-h-screen" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Green header */}
+      <div className="px-4 pt-5 pb-4" style={{ background: G.primary }}>
+        <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
-            <div className="w-14 h-14 rounded-full bg-[#2d5a27] flex items-center justify-center flex-shrink-0">
-              <span className="text-white text-lg font-bold">
-                {user ? initials(user.full_name) : "?"}
-              </span>
+            <div className="w-14 h-14 rounded-full flex items-center justify-center flex-shrink-0"
+              style={{ background: "rgba(255,255,255,0.20)" }}>
+              <span className="text-white text-lg font-black">{user ? initials(user.full_name) : "?"}</span>
             </div>
             <div>
-              <div className="text-[#2a2a1a] font-bold text-base">{user?.full_name}</div>
-              {user?.shop_name && (
-                <div className="text-[#2d5a27] text-xs font-bold mt-0.5">
-                  🏪 {user.shop_name}
-                </div>
-              )}
-              <div className="text-[#5a5a4a] text-xs">+91 {user?.phone}</div>
+              <div className="text-white font-bold text-base" style={{ fontFamily: "Outfit, sans-serif" }}>{user?.full_name}</div>
+              {user?.shop_name && <div className="text-white/70 text-xs font-semibold mt-0.5">🏪 {user.shop_name}</div>}
+              <div className="text-white/50 text-xs">+91 {user?.phone}</div>
             </div>
           </div>
-          <button onClick={onLogout} className="text-[#5a5a4a] text-xs mt-1 px-3 py-1.5 rounded-full" style={{ border: "0.5px solid #e0d8c8" }}>
-            Sign out
-          </button>
-        </div>
-
-        {/* Shop onboarding badges */}
-        <div className="bg-[#f5f0e8] rounded-xl p-3 mb-4 space-y-1.5 border border-[#e0d8c8]">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[#5a5a4a] font-medium">Order Mode:</span>
-            <span className={`font-bold px-2 py-0.5 rounded-full text-[11px] ${user?.order_acceptance_mode === "PREBOOK"
-                ? "bg-amber-100 text-amber-800"
-                : "bg-green-100 text-[#2d5a27]"
-              }`}>
-              {user?.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking Manual Confirmation" : "⚡ Direct Order Acceptance"}
-            </span>
-          </div>
-          {user?.seller_categories && user.seller_categories.length > 0 && (
-            <div className="flex flex-wrap gap-1 pt-1">
-              {user.seller_categories.map((catKey) => {
-                const cfg = SELLER_CATEGORY_CONFIG[catKey];
-                return (
-                  <span key={catKey} className="bg-white text-[#2a2a1a] text-[10px] font-semibold px-2 py-0.5 rounded-md border border-[#e0d8c8]">
-                    {cfg?.emoji} {cfg?.label}
-                  </span>
-                );
-              })}
-            </div>
-          )}
+          <button onClick={onLogout} className="text-xs px-3 py-1.5 rounded-xl font-semibold"
+            style={{ background: "rgba(255,255,255,0.18)", color: "#fff" }}>Sign out</button>
         </div>
 
         {/* Stats */}
-        <div className="flex gap-3">
-          <div className="flex-1 bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
-            <div className="text-2xl font-bold text-[#2d5a27]">{products.length}</div>
-            <div className="text-[#5a5a4a] text-xs mt-0.5">Total Products</div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl p-3 flex flex-col items-center text-center" style={{ background: "rgba(255,255,255,0.14)" }}>
+            <div className="text-2xl font-black text-white">{products.length}</div>
+            <div className="text-white/60 text-xs mt-0.5">Total Products</div>
           </div>
-          <div className="flex-1 bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
-            <div className="text-2xl font-bold text-amber-600">{pending}</div>
-            <div className="text-[#5a5a4a] text-xs mt-0.5">Pending Orders</div>
+          <div className="rounded-2xl p-3 flex flex-col items-center text-center" style={{ background: "rgba(255,255,255,0.14)" }}>
+            <div className="text-2xl font-black" style={{ color: A.light }}>{pending}</div>
+            <div className="text-white/60 text-xs mt-0.5">Pending Orders</div>
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="flex mt-4 bg-[#f5f0e8] rounded-full p-1" style={{ border: "0.5px solid #e0d8c8" }}>
+        {/* Order mode badge */}
+        <div className="mt-3 flex items-center gap-2 text-xs">
+          <span className="font-semibold px-2.5 py-1 rounded-full"
+            style={{
+              background: user?.order_acceptance_mode === "PREBOOK" ? A.light : G.surface,
+              color: user?.order_acceptance_mode === "PREBOOK" ? A.dark : G.primary,
+            }}>
+            {user?.order_acceptance_mode === "PREBOOK" ? "⏳ Pre-Booking Mode" : "⚡ Direct Orders"}
+          </span>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="px-4 pt-3 pb-0 bg-white" style={{ borderBottom: `1px solid ${G.border}` }}>
+        <div className="flex gap-6">
           {(["products", "orders"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`flex-1 h-9 rounded-full text-sm font-semibold transition-colors ${tab === t ? "bg-white text-[#2a2a1a]" : "text-[#5a5a4a]"
-                }`}
-            >
+            <button key={t} onClick={() => setTab(t)}
+              className="pb-3 pt-1 text-sm font-bold capitalize transition-all"
+              style={{
+                color: tab === t ? G.primary : "#9CA3AF",
+                borderBottom: tab === t ? `3px solid ${G.primary}` : "3px solid transparent",
+              }}>
               {t === "products" ? `Products (${products.length})` : `Orders (${orders.length})`}
             </button>
           ))}
@@ -2797,198 +2455,123 @@ function SellerDashboard({
       <div className="px-4 pt-4 pb-8 space-y-3">
         {tab === "products" && (
           <>
-            <button
-              onClick={() => setAddOpen(true)}
-              className="w-full h-12 rounded-xl text-[#2d5a27] font-semibold flex items-center justify-center gap-2 text-sm"
-              style={{ border: "1.5px dashed #2d5a27", background: "transparent" }}
-            >
-              <Plus size={17} />
-              Add new product
+            <button onClick={() => setAddOpen(true)}
+              className="w-full h-12 rounded-2xl font-semibold flex items-center justify-center gap-2 text-sm"
+              style={{ border: `1.5px dashed ${G.primary}`, background: "transparent", color: G.primary }}>
+              <Plus size={17} />Add new product
             </button>
-            {products.map((p) => (
-              <SellerProductRow key={p.id} product={p} onToggle={() => onToggleStock(p.id)} />
-            ))}
+            {products.map((p) => <SellerProductRow key={p.id} product={p} onToggle={() => onToggleStock(p.id)} />)}
           </>
         )}
         {tab === "orders" && (
           <>
             {requestedOrders.length > 0 && (
-              <div className="bg-amber-50 rounded-2xl p-4 border border-amber-300 mb-4 space-y-3">
+              <div className="rounded-3xl p-4 mb-4 space-y-3"
+                style={{ background: A.light, border: `1px solid rgba(217,119,6,0.25)` }}>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                  <span className="font-bold text-xs flex items-center gap-1.5" style={{ color: A.dark }}>
                     ⏳ Pre-Booking Requests ({requestedOrders.length})
                   </span>
-                  <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded-full">
-                    Approval Required
-                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: A.primary, color: "#fff" }}>Approval Required</span>
                 </div>
-                <p className="text-xs text-amber-800">
-                  The following orders were requested for pre-booking. Please accept or decline:
-                </p>
+                <p className="text-xs" style={{ color: A.dark, opacity: 0.8 }}>Please accept or decline the following pre-booking requests:</p>
                 <div className="space-y-2">
                   {requestedOrders.map((o) => (
-                    <SellerOrderCard
-                      key={o.id}
-                      order={o}
-                      onAcceptRequest={() => {
-                        onUpdateOrderStatus(o.id, "ACCEPTED");
-                        showToast("Pre-booking request accepted! Buyer notified.", "success");
-                      }}
-                      onDeclineRequest={() => {
-                        onUpdateOrderStatus(o.id, "CANCELLED");
-                        showToast("Order request declined.", "error");
-                      }}
-                      onMarkReady={() => {
-                        onUpdateOrderStatus(o.id, "READY");
-                        showToast("Marked as Ready! Volunteers notified.");
-                      }}
-                    />
+                    <SellerOrderCard key={o.id} order={o}
+                      onAcceptRequest={() => { onUpdateOrderStatus(o.id, "ACCEPTED"); showToast("Pre-booking accepted!", "success"); }}
+                      onDeclineRequest={() => { onUpdateOrderStatus(o.id, "CANCELLED"); showToast("Order request declined.", "error"); }}
+                      onMarkReady={() => { onUpdateOrderStatus(o.id, "READY"); showToast("Marked as Ready!"); }} />
                   ))}
                 </div>
               </div>
             )}
-
             {orders.length === 0 ? (
               <div className="text-center py-14">
                 <div className="text-4xl mb-3">📦</div>
-                <p className="text-[#5a5a4a] text-sm">No orders yet</p>
+                <p className="text-sm" style={{ color: "#6B7280" }}>No orders yet</p>
               </div>
             ) : (
-              orders
-                .filter((o) => o.status !== "ORDER_REQUESTED")
-                .map((o) => (
-                  <SellerOrderCard
-                    key={o.id}
-                    order={o}
-                    onMarkReady={() => {
-                      onUpdateOrderStatus(o.id, "READY");
-                      showToast("Marked as Ready! Volunteers notified.");
-                    }}
-                  />
-                ))
+              orders.filter((o) => o.status !== "ORDER_REQUESTED").map((o) => (
+                <SellerOrderCard key={o.id} order={o}
+                  onMarkReady={() => { onUpdateOrderStatus(o.id, "READY"); showToast("Marked as Ready! Volunteers notified."); }} />
+              ))
             )}
           </>
         )}
       </div>
 
       {addOpen && (
-        <AddProductSheet
-          user={user}
-          showToast={showToast}
-          onClose={() => setAddOpen(false)}
-          onAdd={(p) => {
-            onAddProduct(p);
-            setAddOpen(false);
-            showToast(`${p.name} listed!`);
-          }}
-        />
+        <AddProductSheet user={user} showToast={showToast} onClose={() => setAddOpen(false)}
+          onAdd={(p) => { onAddProduct(p); setAddOpen(false); showToast(`${p.name} listed!`); }} />
       )}
     </div>
   );
 }
 
-function SellerProductRow({
-  product,
-  onToggle,
-}: {
-  product: Product;
-  onToggle: () => void;
-}) {
+function SellerProductRow({ product, onToggle }: { product: Product; onToggle: () => void }) {
   const isAvailable = product.is_in_stock && (product.stock_quantity === undefined || product.stock_quantity > 0);
-
   return (
-    <div
-      className="bg-white rounded-2xl p-3 flex items-center gap-3"
-      style={{ border: "0.5px solid #e0d8c8" }}
-    >
-      <div className="w-16 h-16 rounded-xl bg-[#e8d5b0] flex-shrink-0 overflow-hidden">
-        {product.image_url ? (
-          <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-2xl">🛒</div>
-        )}
+    <div className="flex items-center gap-3 p-3 rounded-3xl" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+      <div className="w-14 h-14 rounded-2xl flex-shrink-0 overflow-hidden" style={{ background: G.surface }}>
+        {product.image_url
+          ? <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+          : <div className="w-full h-full flex items-center justify-center text-2xl">🛒</div>}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="text-[#2a2a1a] font-medium text-sm truncate">{product.name}</div>
-        <div className="text-[#5a5a4a] text-xs mt-0.5">{CAT_LABELS[product.category]}</div>
+        <div className="font-semibold text-sm truncate" style={{ color: "#1A2E1A" }}>{product.name}</div>
+        <div className="text-xs mt-0.5" style={{ color: "#6B7280" }}>{CAT_LABELS[product.category]}</div>
         <div className="flex items-center gap-2 mt-0.5">
-          <span className="text-[#2d5a27] font-bold text-sm">₹{product.price}</span>
-          <span className="text-[#5a5a4a] text-xs font-medium">
+          <span className="font-black text-sm" style={{ color: G.primary }}>₹{product.price}</span>
+          <span className="text-xs font-medium" style={{ color: "#6B7280" }}>
             ({product.stock_quantity !== undefined ? `${product.stock_quantity} available` : isAvailable ? "In stock" : "0 available"})
           </span>
         </div>
       </div>
-      <button
-        onClick={onToggle}
-        className={`flex-shrink-0 h-11 px-4 rounded-full text-xs font-semibold transition-colors ${isAvailable
-            ? "bg-green-50 text-[#2d5a27]"
-            : "bg-red-50 text-red-600"
-          }`}
+      <button onClick={onToggle}
+        className="flex-shrink-0 h-10 px-4 rounded-2xl text-xs font-bold transition-all"
         style={{
-          border: isAvailable ? "0.5px solid #bbf7d0" : "0.5px solid #fecaca",
-        }}
-      >
+          background: isAvailable ? "#DCFCE7" : "#FEE2E2",
+          color: isAvailable ? G.light : "#DC2626",
+          border: isAvailable ? "1px solid #86EFAC" : "1px solid #FCA5A5",
+        }}>
         {isAvailable ? "In Stock" : "Out of Stock"}
       </button>
     </div>
   );
 }
 
-function SellerOrderCard({
-  order,
-  onMarkReady,
-  onAcceptRequest,
-  onDeclineRequest,
-}: {
-  order: Order;
-  onMarkReady: () => void;
-  onAcceptRequest?: () => void;
-  onDeclineRequest?: () => void;
+function SellerOrderCard({ order, onMarkReady, onAcceptRequest, onDeclineRequest }: {
+  order: Order; onMarkReady: () => void;
+  onAcceptRequest?: () => void; onDeclineRequest?: () => void;
 }) {
   return (
-    <div
-      className="bg-white rounded-2xl p-4 space-y-2"
-      style={{ border: "0.5px solid #e0d8c8" }}
-    >
+    <div className="rounded-3xl p-4 space-y-2" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
       <div className="flex items-start justify-between">
         <div>
-          <span className="text-[#2a2a1a] font-semibold text-sm">{order.id}</span>
-          <div className="text-[#5a5a4a] text-xs mt-0.5">
-            {order.buyer_name} · {timeAgo(order.created_at)}
-          </div>
+          <span className="font-bold text-sm" style={{ color: "#1A2E1A" }}>{order.id}</span>
+          <div className="text-xs mt-0.5" style={{ color: "#6B7280" }}>{order.buyer_name} · {timeAgo(order.created_at)}</div>
         </div>
-        <span
-          className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${STATUS_COLORS[order.status]}`}
-        >
+        <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${STATUS_COLORS[order.status]}`}>
           {STATUS_LABELS[order.status]}
         </span>
       </div>
-      <div className="text-[#5a5a4a] text-xs">
-        {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
-      </div>
+      <div className="text-xs" style={{ color: "#6B7280" }}>{order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}</div>
       <div className="flex items-center justify-between pt-1">
-        <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
+        <span className="font-black text-lg" style={{ color: G.primary }}>₹{order.total_amount}</span>
         {order.status === "ORDER_REQUESTED" && onAcceptRequest && onDeclineRequest && (
           <div className="flex items-center gap-2">
-            <button
-              onClick={onDeclineRequest}
-              className="h-9 px-3 text-red-600 bg-red-50 rounded-full text-xs font-semibold border border-red-200"
-            >
-              Decline
-            </button>
-            <button
-              onClick={onAcceptRequest}
-              className="h-9 px-4 bg-[#2d5a27] text-white rounded-full text-xs font-semibold"
-            >
-              Accept Request
-            </button>
+            <button onClick={onDeclineRequest}
+              className="h-9 px-3 rounded-2xl text-xs font-bold"
+              style={{ background: "#FEE2E2", color: "#DC2626" }}>Decline</button>
+            <button onClick={onAcceptRequest}
+              className="h-9 px-4 rounded-2xl text-xs font-bold text-white"
+              style={{ background: G.light, boxShadow: "0 4px 14px rgba(45,106,63,0.28)" }}>Accept</button>
           </div>
         )}
         {order.status === "ACCEPTED" && (
-          <button
-            onClick={onMarkReady}
-            className="h-10 px-4 bg-purple-600 text-white rounded-full text-xs font-semibold"
-          >
+          <button onClick={onMarkReady}
+            className="h-10 px-4 rounded-2xl text-xs font-bold text-white"
+            style={{ background: "#7C3AED", boxShadow: "0 4px 14px rgba(124,58,237,0.28)" }}>
             Mark as Ready
           </button>
         )}
@@ -3518,49 +3101,44 @@ function VolunteerDashboard({
   // Celebration screen (highest priority - must come first)
   if (celebrated) {
     return (
-      <div
-        className="min-h-screen bg-[#f5f0e8] flex flex-col items-center justify-center px-6 text-center"
-        style={{ fontFamily: "Inter, sans-serif" }}
-      >
+      <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center"
+        style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
         <div className="text-7xl mb-6" style={{ animation: "bounce 1s infinite" }}>🎉</div>
-        <h2 className="text-2xl font-bold text-[#2d5a27] mb-2">Delivery Complete!</h2>
-        <p className="text-[#5a5a4a] text-base">
+        <h2 className="text-2xl font-black mb-2" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Delivery Complete!</h2>
+        <p className="text-base" style={{ color: "#6B7280" }}>
           Thank you for helping your community, {user?.full_name?.split(" ")[0]}!
         </p>
-        <p className="text-[#2d5a27] font-semibold mt-3">+₹{completedOrderEarning || DELIVERY_EARNING} earned 🎯</p>
+        <p className="font-bold mt-3" style={{ color: G.primary }}>+₹{completedOrderEarning || DELIVERY_EARNING} earned 🎯</p>
       </div>
     );
   }
 
   // Payment collection screen (after OTP verification) - only show if not celebrating
   if (otpOrder && showPaymentScreen && !celebrated) {
-    // Find seller profile to get UPI ID
     const sellerProfile = sellers.find(s => s.id === otpOrder.seller_id);
     const hasUPI = sellerProfile?.upi_id && sellerProfile.upi_id.trim().length > 0;
-    
     return (
-      <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
-        <div className="bg-white px-4 pt-12 pb-4" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
-          <div className="text-lg font-bold text-[#2a2a1a]">💳 Collect Payment</div>
-          <div className="text-[#5a5a4a] text-sm mt-0.5">{otpOrder.id}</div>
+      <div className="min-h-screen" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+        <div className="px-4 pt-5 pb-4" style={{ background: G.primary }}>
+          <h1 className="text-xl font-black text-white" style={{ fontFamily: "Outfit, sans-serif" }}>💳 Collect Payment</h1>
+          <div className="text-white/60 text-sm mt-0.5">{otpOrder.id}</div>
         </div>
-        
         <div className="px-4 pt-5 space-y-4">
           {/* Payment Summary */}
-          <div className="bg-white rounded-2xl p-4 space-y-3" style={{ border: "0.5px solid #e0d8c8" }}>
-            <div className="font-semibold text-[#2a2a1a] text-sm">Payment Due</div>
+          <div className="rounded-3xl p-4 space-y-3" style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+            <div className="font-bold text-sm" style={{ color: G.primary }}>Payment Due</div>
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
-                <span className="text-[#5a5a4a]">Order Amount</span>
-                <span className="text-[#2a2a1a] font-medium">₹{otpOrder.total_amount}</span>
+                <span style={{ color: "#6B7280" }}>Order Amount</span>
+                <span className="font-medium" style={{ color: "#1A2E1A" }}>₹{otpOrder.total_amount}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-[#5a5a4a]">Delivery Fee</span>
-                <span className="text-[#2a2a1a] font-medium">₹{otpOrder.delivery_fee}</span>
+                <span style={{ color: "#6B7280" }}>Delivery Fee</span>
+                <span className="font-medium" style={{ color: "#1A2E1A" }}>₹{otpOrder.delivery_fee}</span>
               </div>
-              <div className="pt-2 border-t border-[#e0d8c8] flex justify-between">
-                <span className="font-bold text-[#2a2a1a]">Total to Collect</span>
-                <span className="text-2xl font-bold text-[#2d5a27]">₹{otpOrder.total_amount + otpOrder.delivery_fee}</span>
+              <div className="pt-2 flex justify-between" style={{ borderTop: `1px solid ${G.border}` }}>
+                <span className="font-bold" style={{ color: "#1A2E1A" }}>Total to Collect</span>
+                <span className="text-2xl font-black" style={{ color: G.primary }}>₹{otpOrder.total_amount + otpOrder.delivery_fee}</span>
               </div>
             </div>
           </div>
@@ -3803,27 +3381,23 @@ function VolunteerDashboard({
 
   // Main volunteer screen
   return (
-    <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
-      {/* Header */}
-      <div className="bg-white px-4 pt-12 pb-0 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
-        <div className="flex items-center gap-3 pb-4">
-          <div className="w-12 h-12 rounded-full bg-[#1a4a8a] flex items-center justify-center flex-shrink-0">
-            <span className="text-white font-bold">
-              {user ? initials(user.full_name) : "?"}
-            </span>
+    <div className="min-h-screen" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Green header */}
+      <div className="px-4 pt-5 pb-4" style={{ background: G.primary }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0"
+              style={{ background: "rgba(255,255,255,0.20)" }}>
+              <span className="text-white font-bold">{user ? initials(user.full_name) : "?"}</span>
+            </div>
+            <div>
+              <div className="text-white font-bold text-base" style={{ fontFamily: "Outfit, sans-serif" }}>{user?.full_name}</div>
+              <div className="text-white/60 text-xs">Delivery Volunteer</div>
+            </div>
           </div>
-          <div>
-            <div className="text-[#2a2a1a] font-bold text-base">{user?.full_name}</div>
-            <div className="text-[#5a5a4a] text-xs">Delivery Volunteer</div>
-          </div>
+          <button onClick={onLogout} className="text-xs px-3 py-1.5 rounded-xl font-semibold"
+            style={{ background: "rgba(255,255,255,0.18)", color: "#fff" }}>Sign out</button>
         </div>
-        <button
-          onClick={onLogout}
-          className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full"
-          style={{ border: "0.5px solid #e0d8c8" }}
-        >
-          Sign out
-        </button>
       </div>
 
       {activeTab === "deliveries" ? (
@@ -4313,46 +3887,22 @@ function VolunteerDashboard({
         </div>
       )}
 
-      {/* ── Bottom Tab Bar — same style as buyer nav ── */}
-      <div
-        className="fixed bottom-0 inset-x-0 h-16 bg-white flex items-center justify-around z-40"
-        style={{ borderTop: "0.5px solid #e0d8c8" }}
-      >
-        <button
-          id="volunteer-tab-deliveries"
-          onClick={() => setActiveTab("deliveries")}
-          className="flex flex-col items-center gap-[3px] px-6"
-        >
-          <Truck
-            size={22}
-            color={activeTab === "deliveries" ? "#2d5a27" : "#5a5a4a"}
-            strokeWidth={activeTab === "deliveries" ? 2.5 : 1.8}
-          />
-          <span
-            className={`text-[11px] font-medium ${
-              activeTab === "deliveries" ? "text-[#2d5a27]" : "text-[#5a5a4a]"
-            }`}
-          >
-            Deliveries
-          </span>
+      {/* ── Bottom Tab Bar ── */}
+      <div className="fixed bottom-0 inset-x-0 h-16 bg-white flex items-center justify-around z-40 bottom-nav-safe"
+        style={{ borderTop: `1px solid ${G.border}`, boxShadow: "0 -4px 24px rgba(30,77,43,0.07)" }}>
+        <button id="volunteer-tab-deliveries" onClick={() => setActiveTab("deliveries")}
+          className="flex flex-col items-center gap-[3px] px-6">
+          <Truck size={22} color={activeTab === "deliveries" ? G.primary : "#9CA3AF"}
+            strokeWidth={activeTab === "deliveries" ? 2.5 : 1.8} />
+          <span className="text-[11px] font-semibold" style={{ color: activeTab === "deliveries" ? G.primary : "#9CA3AF" }}>Deliveries</span>
+          {activeTab === "deliveries" && <span className="w-1 h-1 rounded-full" style={{ background: G.primary }} />}
         </button>
-        <button
-          id="volunteer-tab-earnings"
-          onClick={() => setActiveTab("earnings")}
-          className="flex flex-col items-center gap-[3px] px-6"
-        >
-          <Wallet
-            size={22}
-            color={activeTab === "earnings" ? "#2d5a27" : "#5a5a4a"}
-            strokeWidth={activeTab === "earnings" ? 2.5 : 1.8}
-          />
-          <span
-            className={`text-[11px] font-medium ${
-              activeTab === "earnings" ? "text-[#2d5a27]" : "text-[#5a5a4a]"
-            }`}
-          >
-            Earnings
-          </span>
+        <button id="volunteer-tab-earnings" onClick={() => setActiveTab("earnings")}
+          className="flex flex-col items-center gap-[3px] px-6">
+          <Wallet size={22} color={activeTab === "earnings" ? G.primary : "#9CA3AF"}
+            strokeWidth={activeTab === "earnings" ? 2.5 : 1.8} />
+          <span className="text-[11px] font-semibold" style={{ color: activeTab === "earnings" ? G.primary : "#9CA3AF" }}>Earnings</span>
+          {activeTab === "earnings" && <span className="w-1 h-1 rounded-full" style={{ background: G.primary }} />}
         </button>
       </div>
     </div>
@@ -4429,22 +3979,23 @@ function VolunteerRegistrationForm({
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
-      {/* Header */}
-      <div className="bg-white px-4 pt-12 pb-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+    <div className="min-h-screen flex flex-col" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Green header */}
+      <div className="px-4 pt-5 pb-4 flex items-center justify-between" style={{ background: G.primary }}>
         <div className="flex items-center gap-2">
-          <img src={logo} alt="logo" className="w-8 h-8 rounded-lg object-cover border border-[#e0d8c8]" />
-          <span className="text-xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
+          <div className="w-7 h-7 rounded-[10px] overflow-hidden flex-shrink-0">
+            <img src={logo} alt="logo" className="w-full h-full object-cover" />
+          </div>
+          <span className="text-xl font-black text-white tracking-tight" style={{ fontFamily: "Outfit, sans-serif" }}>kavala</span>
         </div>
-        <button onClick={onLogout} className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full hover:bg-[#f5f0e8] transition-colors cursor-pointer" style={{ border: "0.5px solid #e0d8c8" }}>
-          Sign out
-        </button>
+        <button onClick={onLogout} className="text-xs px-3 py-1.5 rounded-xl font-semibold"
+          style={{ background: "rgba(255,255,255,0.18)", color: "#fff" }}>Sign out</button>
       </div>
 
       <div className="flex-1 px-5 py-6 overflow-y-auto space-y-5">
         <div>
-          <h1 className="text-2xl font-bold text-[#2a2a1a]">Volunteer Verification</h1>
-          <p className="text-[#5a5a4a] text-xs mt-1">Complete your registration to start delivering orders</p>
+          <h1 className="text-2xl font-black" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Volunteer Verification</h1>
+          <p className="text-xs mt-1" style={{ color: "#6B7280" }}>Complete your registration to start delivering orders</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -4572,98 +4123,82 @@ function VolunteerRegistrationForm({
 }
 
 // ─── Volunteer Application Review Screen ──────────────────────────────────────
-function VolunteerReviewScreen({
-  user,
-  onLogout,
-}: {
-  user: Profile | null;
-  onLogout: () => void;
-}) {
+function VolunteerReviewScreen({ user, onLogout }: { user: Profile | null; onLogout: () => void }) {
   const isRejected = user?.status === "rejected";
 
   const handleReapply = async () => {
     if (!user) return;
     try {
-      await updateDoc(doc(db, "profiles", user.id), {
-        status: null, // resets status so user can access form again
-        rejectionReason: null
-      });
-    } catch (err) {
-      console.error("Error resetting application status:", err);
-    }
+      await updateDoc(doc(db, "profiles", user.id), { status: null, rejectionReason: null });
+    } catch (err) { console.error("Error resetting application status:", err); }
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
-      {/* Header */}
-      <div className="bg-white px-4 pt-12 pb-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+    <div className="min-h-screen flex flex-col" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
+      {/* Green header */}
+      <div className="px-4 pt-5 pb-4 flex items-center justify-between" style={{ background: G.primary }}>
         <div className="flex items-center gap-2">
-          <img src={logo} alt="logo" className="w-8 h-8 rounded-lg object-cover border border-[#e0d8c8]" />
-          <span className="text-xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
+          <div className="w-7 h-7 rounded-[10px] overflow-hidden flex-shrink-0">
+            <img src={logo} alt="logo" className="w-full h-full object-cover" />
+          </div>
+          <span className="text-xl font-black text-white tracking-tight" style={{ fontFamily: "Outfit, sans-serif" }}>kavala</span>
         </div>
-        <button onClick={onLogout} className="text-xs text-[#5a5a4a] px-3 py-1.5 rounded-full hover:bg-[#f5f0e8] transition-colors cursor-pointer" style={{ border: "0.5px solid #e0d8c8" }}>
-          Sign out
-        </button>
+        <button onClick={onLogout} className="text-xs px-3 py-1.5 rounded-xl font-semibold"
+          style={{ background: "rgba(255,255,255,0.18)", color: "#fff" }}>Sign out</button>
       </div>
 
       <div className="flex-1 flex flex-col items-center justify-center px-6 text-center space-y-6">
         {isRejected ? (
           <>
-            <div className="w-16 h-16 rounded-full bg-[#dc2626]/10 flex items-center justify-center animate-bounce">
-              <AlertTriangle size={32} className="text-[#dc2626]" />
+            <div className="w-16 h-16 rounded-full flex items-center justify-center animate-bounce"
+              style={{ background: "rgba(220,38,38,0.10)" }}>
+              <AlertTriangle size={32} color="#DC2626" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-[#2a2a1a]">Application Rejected</h2>
-              <p className="text-[#5a5a4a] text-sm">
-                Unfortunately, your application was not approved by the administrator.
-              </p>
+              <h2 className="text-2xl font-black" style={{ color: "#1A2E1A", fontFamily: "Outfit, sans-serif" }}>Application Rejected</h2>
+              <p className="text-sm" style={{ color: "#6B7280" }}>Unfortunately, your application was not approved by the administrator.</p>
             </div>
-
             {user?.rejectionReason && (
-              <div className="w-full max-w-sm bg-white border border-[#e0d8c8] rounded-2xl p-4 text-left space-y-1">
-                <div className="text-[10px] font-bold text-[#c47c1a] uppercase tracking-wider">Reason for Rejection</div>
-                <div className="text-sm text-[#2a2a1a] italic">"{user.rejectionReason}"</div>
+              <div className="w-full max-w-sm rounded-3xl p-4 text-left space-y-1"
+                style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+                <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: A.dark }}>Reason for Rejection</div>
+                <div className="text-sm italic" style={{ color: "#1A2E1A" }}>"{user.rejectionReason}"</div>
               </div>
             )}
-
-            <button
-              onClick={handleReapply}
-              className="w-full max-w-xs h-12 bg-[#2d5a27] text-white font-semibold rounded-full text-sm shadow-sm transition-all hover:bg-[#20431b] cursor-pointer"
-            >
+            <button onClick={handleReapply}
+              className="w-full max-w-xs py-4 font-bold rounded-2xl text-white text-sm"
+              style={{ background: G.primary, boxShadow: "0 6px 22px rgba(30,77,43,0.28)" }}>
               Update Documents & Re-apply
             </button>
           </>
         ) : (
           <>
-            <div className="w-16 h-16 rounded-full bg-[#2d5a27]/10 flex items-center justify-center">
-              <Clock size={32} className="text-[#2d5a27] animate-pulse" />
+            <div className="w-16 h-16 rounded-full flex items-center justify-center"
+              style={{ background: G.surface }}>
+              <Clock size={32} color={G.primary} className="animate-pulse" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-[#2d5a27]">Application Under Review</h2>
-              <p className="text-[#5a5a4a] text-sm leading-relaxed px-2">
-                Thanks for applying, <strong>{user?.full_name?.split(" ")[0]}</strong>! Our team is currently verifying your documents.
+              <h2 className="text-2xl font-black" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Application Under Review</h2>
+              <p className="text-sm leading-relaxed px-2" style={{ color: "#6B7280" }}>
+                Thanks for applying, <strong style={{ color: G.primary }}>{user?.full_name?.split(" ")[0]}</strong>! Our team is verifying your documents.
               </p>
             </div>
-
-            <div className="w-full max-w-sm bg-white border border-[#e0d8c8] rounded-2xl p-4 text-left divide-y divide-[#f5f0e8]">
-              <div className="py-2.5 flex justify-between items-center text-xs">
-                <span className="text-[#5a5a4a]">Submitted Name</span>
-                <span className="font-semibold text-[#2a2a1a]">{user?.full_name}</span>
-              </div>
-              <div className="py-2.5 flex justify-between items-center text-xs">
-                <span className="text-[#5a5a4a]">Availability</span>
-                <span className="font-semibold text-[#2a2a1a] capitalize">
-                  {user?.availability === "full_time" ? "Full-Time ⚡" : "Part-Time 🛵"}
-                </span>
-              </div>
-              <div className="py-2.5 flex justify-between items-center text-xs">
-                <span className="text-[#5a5a4a]">Application Status</span>
-                <span className="font-bold text-[#c47c1a] uppercase tracking-wider">Pending Verification</span>
-              </div>
+            <div className="w-full max-w-sm rounded-3xl p-4 text-left"
+              style={{ background: "#fff", boxShadow: "0 4px 20px rgba(30,77,43,0.08)" }}>
+              {[
+                { label: "Submitted Name", value: user?.full_name },
+                { label: "Availability", value: user?.availability === "full_time" ? "Full-Time ⚡" : "Part-Time 🛵" },
+                { label: "Application Status", value: "Pending Verification" },
+              ].map((row, i) => (
+                <div key={i} className="py-2.5 flex justify-between items-center text-xs"
+                  style={{ borderTop: i > 0 ? `1px solid ${G.border}` : "none" }}>
+                  <span style={{ color: "#6B7280" }}>{row.label}</span>
+                  <span className="font-bold" style={{ color: i === 2 ? A.dark : "#1A2E1A" }}>{row.value}</span>
+                </div>
+              ))}
             </div>
-
-            <div className="text-[11px] text-[#5a5a4a] italic animate-pulse">
-              This page updates automatically upon review approval or rejection.
+            <div className="text-[11px] italic animate-pulse" style={{ color: "#6B7280" }}>
+              This page updates automatically upon review.
             </div>
           </>
         )}
@@ -4746,34 +4281,25 @@ function AdminPanel({
   });
 
   return (
-    <div className="min-h-screen bg-[#f5f0e8] flex flex-col" style={{ fontFamily: "Inter, sans-serif" }}>
+    <div className="min-h-screen flex flex-col" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
       {/* Header */}
-      <div className="bg-white px-4 py-4 flex items-center justify-between" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
-        <div className="flex items-center gap-2">
-          <span className="text-[#2d5a27] font-bold text-lg">🔑 Kavala Admin Panel</span>
-        </div>
-        <button
-          onClick={onClose}
-          className="text-xs text-[#2d5a27] bg-[#f5f0e8] px-3.5 py-1.5 rounded-full font-semibold border border-[#e0d8c8] cursor-pointer hover:bg-white transition-colors"
-        >
-          Exit Admin
-        </button>
+      <div className="px-4 pt-5 pb-4 flex items-center justify-between" style={{ background: G.primary }}>
+        <span className="text-white font-black text-lg" style={{ fontFamily: "Outfit, sans-serif" }}>🔑 Kavala Admin Panel</span>
+        <button onClick={onClose} className="text-xs px-3 py-1.5 rounded-xl font-bold"
+          style={{ background: "rgba(255,255,255,0.18)", color: "#fff" }}>Exit Admin</button>
       </div>
 
       {/* Tabs */}
-      <div className="bg-white px-4 py-2 flex gap-2 border-b border-[#e0d8c8]">
+      <div className="bg-white px-4 py-2 flex gap-2" style={{ borderBottom: `1px solid ${G.border}` }}>
         {(["pending", "approved", "rejected"] as const).map((tab) => {
           const count = volunteers.filter(v => tab === "pending" ? (v.status === "pending" || !v.status) : v.status === tab).length;
           return (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`flex-1 py-2 text-xs font-bold rounded-xl capitalize transition-all cursor-pointer ${
-                activeTab === tab
-                  ? "bg-[#2d5a27] text-white shadow-sm"
-                  : "bg-transparent text-[#5a5a4a] hover:bg-[#f5f0e8]"
-              }`}
-            >
+            <button key={tab} onClick={() => setActiveTab(tab)}
+              className="flex-1 py-2 text-xs font-bold rounded-xl capitalize transition-all cursor-pointer"
+              style={{
+                background: activeTab === tab ? G.primary : "transparent",
+                color: activeTab === tab ? "#fff" : "#6B7280",
+              }}>
               {tab} ({count})
             </button>
           );
@@ -5388,8 +4914,8 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen bg-[#f5f0e8] mx-auto"
-      style={{ maxWidth: 430, fontFamily: "Inter, sans-serif" }}
+      className="min-h-screen mx-auto"
+      style={{ maxWidth: 430, background: G.pale, fontFamily: "Noto Sans, sans-serif" }}
     >
       <style>{`
         @keyframes slideUp {

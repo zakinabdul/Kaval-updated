@@ -42,3 +42,21 @@ button, a, [role="button"] {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* ─── Typography: Malayalam language support ─────────────────────────────── */
+/* When the app switches to Malayalam (lang="ml"), use Noto Sans Malayalam
+   for body text so glyphs render correctly on all devices.                  */
+:lang(ml),
+.lang-ml {
+  font-family: 'Noto Sans Malayalam', 'Noto Sans', sans-serif;
+}
+
+/* ─── Theme: Outfit headings / display text ─────────────────────────────── */
+.font-display {
+  font-family: 'Outfit', sans-serif;
+}
+
+/* ─── Theme: Base font stack ─────────────────────────────────────────────── */
+body {
+  font-family: 'Noto Sans', sans-serif;
+}
