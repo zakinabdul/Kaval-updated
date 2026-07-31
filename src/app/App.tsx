@@ -599,7 +599,7 @@ function OtpInput({
   };
 
   return (
-    <div className="flex gap-3 justify-center" onPaste={handlePaste}>
+    <div className="flex gap-2 justify-center w-full px-2" onPaste={handlePaste}>
       {vals.map((v, i) => (
         <input
           key={i}
@@ -612,7 +612,7 @@ function OtpInput({
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           maxLength={1}
-          className="w-14 h-16 text-center text-3xl font-black outline-none transition-all rounded-2xl"
+          className="flex-1 min-w-0 aspect-square text-center text-2xl font-black outline-none transition-all rounded-2xl"
           style={{
             background: "#fff",
             color: G.primary,
