@@ -568,11 +568,37 @@ function OtpInput({
   }, [resetKey, length]);
 
   const handleChange = (i: number, raw: string) => {
-    const digit = raw.replace(/\D/g, "").slice(-1);
+    const cleaned = raw.replace(/\D/g, "");
+    if (!cleaned) {
+      const next = [...vals];
+      next[i] = "";
+      setVals(next);
+      return;
+    }
+
+    // If multi-digit string was pasted or auto-filled into this input
+    if (cleaned.length > 1) {
+      const digits = cleaned.slice(0, length);
+      const next = [...vals];
+      digits.split("").forEach((c, idx) => {
+        if (i + idx < length) {
+          next[i + idx] = c;
+        } else if (idx < length) {
+          next[idx] = c;
+        }
+      });
+      setVals(next);
+      const lastIdx = Math.min(digits.length - 1, length - 1);
+      refs.current[Math.max(0, lastIdx)]?.focus();
+      if (next.every((v) => v !== "")) onComplete(next.join(""));
+      return;
+    }
+
+    // Single digit input
     const next = [...vals];
-    next[i] = digit;
+    next[i] = cleaned;
     setVals(next);
-    if (digit && i < length - 1) refs.current[i + 1]?.focus();
+    if (cleaned && i < length - 1) refs.current[i + 1]?.focus();
     if (next.every((v) => v !== "")) onComplete(next.join(""));
   };
 
@@ -584,17 +610,16 @@ function OtpInput({
 
   const handlePaste = (e: React.ClipboardEvent) => {
     e.preventDefault();
-    const digits = e.clipboardData
-      .getData("text")
-      .replace(/\D/g, "")
-      .slice(0, length);
+    const pasted = e.clipboardData.getData("text");
+    const digits = pasted.replace(/\D/g, "").slice(0, length);
+    if (!digits) return;
     const next = Array(length).fill("");
     digits.split("").forEach((c, idx) => {
       next[idx] = c;
     });
     setVals(next);
-    const fi = Math.min(digits.length, length - 1);
-    refs.current[fi]?.focus();
+    const focusIndex = Math.min(digits.length - 1, length - 1);
+    refs.current[Math.max(0, focusIndex)]?.focus();
     if (digits.length === length) onComplete(digits);
   };
 
@@ -608,10 +633,12 @@ function OtpInput({
           }}
           type="text"
           inputMode="numeric"
+          autoComplete={i === 0 ? "one-time-code" : "off"}
           value={v}
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
-          maxLength={1}
+          onPaste={handlePaste}
+          maxLength={length}
           className="flex-1 min-w-0 aspect-square text-center text-2xl font-black outline-none transition-all rounded-2xl"
           style={{
             background: "#fff",
@@ -1196,7 +1223,6 @@ function RegisterScreen({
           : {}),
       };
       setFetchingLocation(false);
-      showToast(`Welcome to kavala, ${name.split(" ")[0]}!`);
       onRegister(profile);
     };
 
@@ -4760,7 +4786,6 @@ export default function App() {
         await setDoc(doc(db, "profiles", completeProfile.id), completeProfile);
         setUser(completeProfile);
         localStorage.setItem("kavala-user", JSON.stringify(completeProfile));
-        showToast(`Welcome to kavala, ${completeProfile.full_name.split(" ")[0]}!`, "success");
         if (completeProfile.role === "BUYER") {
           navigate("buyer-home");
         } else if (completeProfile.role === "SELLER") {
