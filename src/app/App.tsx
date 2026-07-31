@@ -37,9 +37,10 @@ type Screen =
   | "volunteer-dashboard"
   | "volunteer-review"
   | "volunteer-registration"
-  | "admin-panel";
+  | "admin-panel"
+  | "admin-login";
 
-type Role = "BUYER" | "SELLER" | "VOLUNTEER";
+type Role = "BUYER" | "SELLER" | "VOLUNTEER" | "ADMIN";
 type OrderStatus =
   | "ORDER_REQUESTED"
   | "PENDING"
@@ -173,6 +174,12 @@ const DEMO_LAT = 10.5276;
 const DEMO_LNG = 76.2144;
 
 const DEMO_PROFILES: Record<string, Profile> = {};
+
+// ─── Admin credentials ────────────────────────────────────────────────────────
+// Any phone number listed here is treated as an admin account.
+// When these numbers log in they are routed directly to the admin panel.
+// For demo/testing the number is 9999900000.
+const ADMIN_PHONES: string[] = ["9999900000"];
 
 const INIT_PRODUCTS: Product[] = [];
 
@@ -592,10 +599,12 @@ function BottomNav({
 
 function LoginScreen({
   onLogin,
+  onSetTempUser,
   navigate,
   showToast,
 }: {
   onLogin: (p: Profile) => void;
+  onSetTempUser: (p: Profile) => void;
   navigate: (s: Screen) => void;
   showToast: (m: string, t?: "success" | "error") => void;
 }) {
@@ -692,6 +701,19 @@ function LoginScreen({
       showToast("OTP verified successfully!", "success");
 
       const uid = `phone_${clean}`;
+
+      // ── Admin shortcut: if this number is in the admin list, route directly ──
+      if (ADMIN_PHONES.includes(clean)) {
+        const adminProfile: Profile = {
+          id: uid,
+          phone: clean,
+          full_name: "Admin",
+          role: "ADMIN",
+        };
+        onLogin(adminProfile);
+        return;
+      }
+
       let foundProfile: Profile | null = null;
 
       try {
@@ -707,19 +729,19 @@ function LoginScreen({
         foundProfile = DEMO_PROFILES[clean];
       }
 
-      if (foundProfile) {
+      if (foundProfile && foundProfile.full_name) {
         onLogin(foundProfile);
       } else {
-        // Pre-create temporary profile state with phone for RegisterScreen
-        const tempProfile: Profile = {
+        // No profile yet — navigate to register so the user picks their role and name.
+        // Pass a minimal temp profile without a role so RegisterScreen collects it fresh.
+        const tempProfile: Profile = foundProfile || {
           id: uid,
           phone: clean,
           full_name: "",
-          role: "BUYER",
-          latitude: DEMO_LAT,
-          longitude: DEMO_LNG,
+          role: "BUYER", // placeholder; RegisterScreen overwrites this with the user's choice
         };
-        onLogin(tempProfile);
+        onSetTempUser(tempProfile);
+        navigate("register");
       }
     } catch (error: any) {
       console.error("Error verifying OTP:", error);
@@ -816,10 +838,12 @@ function RegisterScreen({
   onRegister,
   navigate,
   showToast,
+  tempUser,
 }: {
   onRegister: (p: Profile) => void;
   navigate: (s: Screen) => void;
   showToast: (m: string, t?: "success" | "error") => void;
+  tempUser: Profile | null;
 }) {
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role | null>(null);
@@ -893,8 +917,8 @@ function RegisterScreen({
 
     const finishRegistration = (lat: number, lng: number) => {
       const profile: Profile = {
-        id: `${role.toLowerCase()}-${Date.now()}`,
-        phone: "new",
+        id: tempUser?.id || `${role.toLowerCase()}-${Date.now()}`,
+        phone: tempUser?.phone || "new",
         full_name: name.trim(),
         role,
         latitude: lat,
@@ -920,15 +944,15 @@ function RegisterScreen({
           finishRegistration(position.coords.latitude, position.coords.longitude);
         },
         (error) => {
-          console.warn("Geolocation failed or denied, using default Thrissur location:", error);
-          showToast("Location denied. Defaulting to Thrissur location.", "error");
-          finishRegistration(DEMO_LAT, DEMO_LNG);
+          console.warn("Geolocation failed or denied:", error);
+          showToast("Location access denied. Your location won't be set — you can update it later.", "error");
+          finishRegistration(FALLBACK_LAT, FALLBACK_LNG);
         },
         { enableHighAccuracy: true, timeout: 6000 }
       );
     } else {
-      showToast("Geolocation not supported. Defaulting to Thrissur location.", "error");
-      finishRegistration(DEMO_LAT, DEMO_LNG);
+      showToast("Geolocation not supported. Your location won't be set — you can update it later.", "error");
+      finishRegistration(FALLBACK_LAT, FALLBACK_LNG);
     }
   };
 
@@ -1409,8 +1433,15 @@ function BuyerHome({
     return () => clearTimeout(t);
   }, []);
 
-  const uLat = user?.latitude ?? DEMO_LAT;
-  const uLng = user?.longitude ?? DEMO_LNG;
+  const uLat = user?.latitude ?? FALLBACK_LAT;
+  const uLng = user?.longitude ?? FALLBACK_LNG;
+
+  // Build a human-readable location label for the header.
+  // If the user has real GPS coordinates (not the 0,0 fallback), show "Near you (20 km)".
+  // If coordinates are unavailable, show nothing so the header stays clean.
+  const locationLabel = (uLat !== FALLBACK_LAT || uLng !== FALLBACK_LNG)
+    ? "Near you (20 km)"
+    : null;
 
   const visibleProducts = products.filter((p) => {
     const d = haversine(uLat, uLng, p.latitude, p.longitude);
@@ -1425,8 +1456,8 @@ function BuyerHome({
   });
 
   const nearbySellers = sellers.filter((s) => {
-    const sLat = s.latitude ?? DEMO_LAT;
-    const sLng = s.longitude ?? DEMO_LNG;
+    const sLat = s.latitude ?? FALLBACK_LAT;
+    const sLng = s.longitude ?? FALLBACK_LNG;
     const d = haversine(uLat, uLng, sLat, sLng);
     const matchesDist = d <= 20;
     const q = searchQuery.trim().toLowerCase();
@@ -1457,10 +1488,12 @@ function BuyerHome({
         <div className="flex items-center justify-between">
           <span className="text-xl font-bold text-[#2d5a27] tracking-tight">kavala.</span>
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
-              <MapPin size={11} color="#5a5a4a" />
-              <span>Thrissur (20 km)</span>
-            </div>
+            {locationLabel && (
+              <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
+                <MapPin size={11} color="#5a5a4a" />
+                <span>{locationLabel}</span>
+              </div>
+            )}
             <button
               onClick={() => setLang(lang === "en" ? "ml" : "en")}
               className="text-xs bg-[#f5f0e8] text-[#2d5a27] font-semibold px-2.5 py-1 rounded-full"
@@ -1586,8 +1619,8 @@ function BuyerHome({
             </div>
           ) : (
             nearbySellers.map((seller) => {
-              const sLat = seller.latitude ?? DEMO_LAT;
-              const sLng = seller.longitude ?? DEMO_LNG;
+              const sLat = seller.latitude ?? FALLBACK_LAT;
+              const sLng = seller.longitude ?? FALLBACK_LNG;
               const d = haversine(uLat, uLng, sLat, sLng);
               const shopRevs = reviews.filter((r) => r.seller_id === seller.id);
               const avgR =
@@ -1683,8 +1716,8 @@ function BuyerHome({
           distKm={haversine(
             uLat,
             uLng,
-            selectedShop.latitude ?? DEMO_LAT,
-            selectedShop.longitude ?? DEMO_LNG
+            selectedShop.latitude ?? FALLBACK_LAT,
+            selectedShop.longitude ?? FALLBACK_LNG
           )}
           addToCart={addToCart}
           onClose={() => setSelectedShop(null)}
@@ -2545,8 +2578,8 @@ function AddProductSheet({
         category: cat,
         stock_quantity: qty,
         is_in_stock: qty > 0 && inStock,
-        latitude: user?.latitude ?? DEMO_LAT,
-        longitude: user?.longitude ?? DEMO_LNG,
+        latitude: user?.latitude ?? FALLBACK_LAT,
+        longitude: user?.longitude ?? FALLBACK_LNG,
       };
       setSaving(false);
       onAdd(p);
@@ -3946,11 +3979,16 @@ export default function App() {
       try {
         const profile = JSON.parse(saved) as Profile;
         setUser(profile);
-        if (profile.role === "BUYER") setScreen("buyer-home");
-        else if (profile.role === "SELLER") setScreen("seller-dashboard");
-        else if (profile.role === "VOLUNTEER") {
+        if (profile.role === "ADMIN") {
+          setScreen("admin-panel");
+        } else if (profile.role === "BUYER") {
+          setScreen("buyer-home");
+        } else if (profile.role === "SELLER") {
+          setScreen("seller-dashboard");
+        } else if (profile.role === "VOLUNTEER") {
           if (profile.status === "approved") setScreen("volunteer-dashboard");
-          else setScreen("volunteer-review");
+          else if (profile.status === "pending" || profile.status === "rejected") setScreen("volunteer-review");
+          else setScreen("volunteer-registration");
         }
         return;
       } catch (e) {
@@ -3966,11 +4004,16 @@ export default function App() {
             const profile = profileDoc.data() as Profile;
             setUser(profile);
             localStorage.setItem("kavala-user", JSON.stringify(profile));
-            if (profile.role === "BUYER") setScreen("buyer-home");
-            else if (profile.role === "SELLER") setScreen("seller-dashboard");
-            else if (profile.role === "VOLUNTEER") {
+            if (profile.role === "ADMIN") {
+              setScreen("admin-panel");
+            } else if (profile.role === "BUYER") {
+              setScreen("buyer-home");
+            } else if (profile.role === "SELLER") {
+              setScreen("seller-dashboard");
+            } else if (profile.role === "VOLUNTEER") {
               if (profile.status === "approved") setScreen("volunteer-dashboard");
-              else setScreen("volunteer-review");
+              else if (profile.status === "pending" || profile.status === "rejected") setScreen("volunteer-review");
+              else setScreen("volunteer-registration");
             }
           }
         } catch (err) {
@@ -4129,14 +4172,36 @@ export default function App() {
         id: profile.id || `user_${Date.now()}`,
         phone: profile.phone || "new",
       };
+
+      // Admin accounts are not stored in Firestore — just set local state and route.
+      if (completeProfile.role === "ADMIN") {
+        setUser(completeProfile);
+        localStorage.setItem("kavala-user", JSON.stringify(completeProfile));
+        navigate("admin-panel");
+        return;
+      }
+
       try {
         await setDoc(doc(db, "profiles", completeProfile.id), completeProfile);
         setUser(completeProfile);
         localStorage.setItem("kavala-user", JSON.stringify(completeProfile));
         showToast(`Welcome to kavala, ${completeProfile.full_name.split(" ")[0]}!`, "success");
-        if (completeProfile.role === "BUYER") navigate("buyer-home");
-        else if (completeProfile.role === "SELLER") navigate("seller-dashboard");
-        else navigate("volunteer-dashboard");
+        if (completeProfile.role === "BUYER") {
+          navigate("buyer-home");
+        } else if (completeProfile.role === "SELLER") {
+          navigate("seller-dashboard");
+        } else if (completeProfile.role === "VOLUNTEER") {
+          // New volunteers (no status or status=pending/rejected) must go through
+          // the registration form first; only approved volunteers reach the dashboard.
+          if (completeProfile.status === "approved") {
+            navigate("volunteer-dashboard");
+          } else if (completeProfile.status === "pending" || completeProfile.status === "rejected") {
+            navigate("volunteer-review");
+          } else {
+            // status is null/undefined — brand new volunteer, needs to fill the form
+            navigate("volunteer-registration");
+          }
+        }
       } catch (err: any) {
         console.error("Error creating profile:", err);
         showToast("Failed to create profile: " + err.message, "error");
@@ -4302,10 +4367,10 @@ export default function App() {
       <InstallPromptBanner />
 
       {screen === "login" && (
-        <LoginScreen onLogin={handleLogin} navigate={navigate} showToast={showToast} />
+        <LoginScreen onLogin={handleLogin} onSetTempUser={setUser} navigate={navigate} showToast={showToast} />
       )}
       {screen === "register" && (
-        <RegisterScreen onRegister={handleLogin} navigate={navigate} showToast={showToast} />
+        <RegisterScreen onRegister={handleLogin} navigate={navigate} showToast={showToast} tempUser={user} />
       )}
       {screen === "buyer-home" && (
         <BuyerHome
