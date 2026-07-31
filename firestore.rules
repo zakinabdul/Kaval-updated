@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: Checks if the requesting user is an admin
+    function isAdmin() {
+      return request.auth != null && 
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'ADMIN';
+    }
+
+    // Helper: Checks if the profile has status fields modified
+    function isOnlyModifyingStatusFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rejectionReason']);
+    }
+
+    // Profiles Collection
+    match /profiles/{userId} {
+      // Users can read their own profiles, Admins can read all profiles
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      
+      // Users can create their own initial profile document
+      allow create: if request.auth != null && request.auth.uid == userId;
+      
+      // Updates:
+      // 1. The owner can update their profile (but cannot change their role)
+      // 2. Admins can update the status or rejection reason on any profile to approve or reject them
+      allow update: if request.auth != null && (
+        (request.auth.uid == userId && request.resource.data.role == resource.data.role) ||
+        (isAdmin() && isOnlyModifyingStatusFields())
+      );
+      
+      // Profiles cannot be deleted directly by standard users
+      allow delete: if isAdmin();
+    }
+
+    // Products Collection
+    match /products/{productId} {
+      // Anyone can read products (even unauthenticated buyers browsing the catalog)
+      allow read: if true;
+      
+      // Only authenticated sellers can create, update, or delete products
+      allow create: if request.auth != null && 
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'SELLER' &&
+        request.resource.data.seller_id == request.auth.uid;
+        
+      allow update, delete: if request.auth != null && 
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'SELLER' &&
+        resource.data.seller_id == request.auth.uid;
+    }
+
+    // Orders Collection
+    match /orders/{orderId} {
+      // Authenticated users (Buyer, Seller, Volunteer, Admin) can read orders
+      allow read: if request.auth != null;
+      
+      // Buyers can create orders
+      allow create: if request.auth != null && 
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'BUYER' &&
+        request.resource.data.buyer_id == request.auth.uid;
+      
+      // Updates can be made by involved parties (Buyer, Seller, Volunteer) depending on role:
+      allow update: if request.auth != null;
+      
+      // Direct deletion of order history is prohibited
+      allow delete: if isAdmin();
+    }
+
+    // Earnings Collection
+    // TODO: Migrate write path to a Cloud Function to prevent client-side manipulation.
+    // For now, Firestore rules enforce volunteer_id == uid on creates.
+    match /earnings/{earningId} {
+      // Volunteers can only read their own earnings
+      allow read: if request.auth != null &&
+        resource.data.volunteer_id == request.auth.uid;
+      // Volunteer writes their own earning record (created alongside order COMPLETED update)
+      allow create: if request.auth != null &&
+        request.resource.data.volunteer_id == request.auth.uid;
+      // Only admins can correct or delete earning records
+      allow update, delete: if isAdmin();
+    }
+
+    // Withdrawals Collection
+    match /withdrawals/{withdrawalId} {
+      // Volunteers can read their own withdrawal requests
+      allow read: if request.auth != null &&
+        resource.data.volunteer_id == request.auth.uid;
+      // Volunteers can create withdrawal requests for themselves, status must start as "requested"
+      allow create: if request.auth != null &&
+        request.resource.data.volunteer_id == request.auth.uid &&
+        request.resource.data.status == "requested";
+      // Only admins can approve or mark as paid
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+  }
+}

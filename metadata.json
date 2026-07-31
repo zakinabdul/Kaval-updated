@@ -1,0 +1,6 @@
+{
+  "name": "Kavala - Neighbourhood Marketplace",
+  "description": "A zero-commission hyperlocal marketplace connecting rural Kerala buyers, sellers, and delivery volunteers for seamless local commerce.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

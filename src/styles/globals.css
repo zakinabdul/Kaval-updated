@@ -1,0 +1,62 @@
+/* ─── PWA: Safe area insets (notch / home indicator support) ─────────────────
+   viewport-fit=cover is set in index.html so the app fills the whole screen.
+   env() variables add back the correct padding for each device's safe zones. */
+
+:root {
+  /* Expose insets as CSS vars for use in components */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+}
+
+html {
+  /* Prevent horizontal scroll on mobile */
+  overflow-x: hidden;
+  /* Smooth momentum scrolling on iOS */
+  -webkit-overflow-scrolling: touch;
+}
+
+body {
+  /* Respect device safe areas */
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  /* Prevent accidental pull-to-refresh interfering with app UX */
+  overscroll-behavior-y: contain;
+}
+
+/* Push fixed bottom nav above the home indicator */
+.bottom-nav-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ─── PWA: Remove tap highlight on interactive elements ──────────────────── */
+button, a, [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ─── PWA: Disable text selection on UI chrome ───────────────────────────── */
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ─── Typography: Malayalam language support ─────────────────────────────── */
+/* When the app switches to Malayalam (lang="ml"), use Noto Sans Malayalam
+   for body text so glyphs render correctly on all devices.                  */
+:lang(ml),
+.lang-ml {
+  font-family: 'Noto Sans Malayalam', 'Noto Sans', sans-serif;
+}
+
+/* ─── Theme: Outfit headings / display text ─────────────────────────────── */
+.font-display {
+  font-family: 'Outfit', sans-serif;
+}
+
+/* ─── Theme: Base font stack ─────────────────────────────────────────────── */
+body {
+  font-family: 'Noto Sans', sans-serif;
+}
