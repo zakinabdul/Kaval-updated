@@ -725,7 +725,7 @@ function LoginScreen({
         console.warn("Firestore OTP cache save warning:", e);
       }
 
-      const message = `Your Kavala verification code is ${generatedOtp}. Valid for 10 minutes.`;
+      const message = `${generatedOtp} is your Kavala login code. Do not share this with anyone.`;
       let sentSuccessfully = false;
 
       // 1. Try local Vite dev proxy (/api/fast2sms)
@@ -786,8 +786,6 @@ function LoginScreen({
         return;
       }
 
-      showToast("OTP verified successfully!", "success");
-
       const uid = `phone_${clean}`;
 
       // ── Admin shortcut: if this number is in the admin list, route directly ──
@@ -843,24 +841,27 @@ function LoginScreen({
   return (
     <div className="min-h-screen flex flex-col" style={{ background: G.pale, fontFamily: "Noto Sans, sans-serif" }}>
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
-        {/* Logo */}
-        <div className="mb-12 text-center">
-          <div className="inline-flex items-center gap-3 mb-3">
-            <div className="w-16 h-16 rounded-[20px] overflow-hidden flex-shrink-0 shadow-lg">
-              <img src={logo} alt="kavala logo" className="w-full h-full object-cover" />
-            </div>
-            <span className="text-[44px] font-black tracking-tight leading-none" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>kavala</span>
-          </div>
-          <p className="text-base font-medium" style={{ color: G.light }}>Your neighbourhood, connected.</p>
-        </div>
 
         <div className="w-full max-w-[360px]">
           {step === "phone" ? (
             <>
-              <h2 className="text-2xl font-bold mb-1" style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}>Enter your mobile number</h2>
-              <p className="text-base mb-7" style={{ color: "#6B7280" }}>We will send you a one-time password</p>
+              {/* Logo block — centered, stacked vertically */}
+              <div className="flex flex-col items-center mb-10">
+                <div className="w-20 h-20 rounded-[22px] overflow-hidden shadow-lg mb-4">
+                  <img src={logo} alt="kavala logo" className="w-full h-full object-cover" />
+                </div>
+                <span
+                  className="text-[42px] font-black tracking-tight leading-none mb-1"
+                  style={{ color: G.primary, fontFamily: "Outfit, sans-serif" }}
+                >
+                  kavala.
+                </span>
+                <p className="text-sm font-medium" style={{ color: "#6B7280" }}>
+                  Your neighbourhood marketplace
+                </p>
+              </div>
 
-              <div className="flex items-center rounded-2xl overflow-hidden mb-5"
+              <div className="flex items-center rounded-2xl overflow-hidden mb-4"
                 style={{ background: "#fff", boxShadow: "0 4px 24px rgba(30,77,43,0.10)" }}>
                 <div className="flex items-center gap-2 px-4 py-4 flex-shrink-0">
                   <span className="text-xl">🇮🇳</span>
@@ -870,7 +871,7 @@ function LoginScreen({
                 <input
                   type="tel"
                   inputMode="numeric"
-                  placeholder="98765 43210"
+                  placeholder="Mobile number"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                   onKeyDown={(e) => e.key === "Enter" && handleGetOtp()}
@@ -5121,7 +5122,7 @@ export default function App() {
       )}
 
       {/* Toast stack */}
-      <div className="fixed bottom-20 inset-x-0 flex flex-col items-center gap-2 z-[60] pointer-events-none px-6">
+      <div className="fixed top-6 inset-x-0 flex flex-col items-center gap-2 z-[60] pointer-events-none px-6">
         {toasts.map((t) => (
           <Toast key={t.id} message={t.message} type={t.type} />
         ))}

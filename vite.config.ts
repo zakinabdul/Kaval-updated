@@ -111,15 +111,9 @@ export default defineConfig(({ mode }) => {
         '/api/fast2sms': {
           target: 'https://www.fast2sms.com',
           changeOrigin: true,
-          rewrite: (pathStr) => {
-            const cleanPath = pathStr.replace(/^\/api\/fast2sms/, '/dev/bulkV2');
-            const apiKey = env.FAST2SMS_API_KEY || env.VITE_FAST2SMS_API_KEY;
-            if (apiKey && !cleanPath.includes('authorization=')) {
-              const separator = cleanPath.includes('?') ? '&' : '?';
-              return `${cleanPath}${separator}authorization=${encodeURIComponent(apiKey)}`;
-            }
-            return cleanPath;
-          },
+          // Rewrite /api/fast2sms?... → /dev/bulkV2?...
+          // API key is injected via the Authorization header only (in proxyReq below)
+          rewrite: (pathStr) => pathStr.replace(/^\/api\/fast2sms/, '/dev/bulkV2'),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq) => {
               const apiKey = env.FAST2SMS_API_KEY || env.VITE_FAST2SMS_API_KEY;

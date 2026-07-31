@@ -75,7 +75,7 @@ exports.sendOtp = onCall({ cors: true }, async (request) => {
   }
 
   try {
-    const message = `Your Kavala verification code is ${otp}. Valid for 10 minutes.`;
+    const message = `${otp} is your Kavala login code. Do not share this with anyone.`;
     const fast2smsUrl = `https://www.fast2sms.com/dev/bulkV2?route=q&message=${encodeURIComponent(message)}&numbers=${phone}`;
     
     const response = await fetch(fast2smsUrl, {
