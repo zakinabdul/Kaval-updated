@@ -87,20 +87,6 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 > For the prototype, the database is SQLite — only `TELEGRAM_BOT_TOKEN` and `NEXT_PUBLIC_APP_URL` are strictly required to run locally.
 
 ---
-
-## Demo Credentials
-
-Since this is a prototype, OTP is hardcoded:
-
-| Field | Value |
-|---|---|
-| Any phone number | works |
-| OTP | `123456` |
-
-Three roles to test: **Buyer**, **Seller**, **Volunteer** — each gets a different dashboard on login.
-
----
-
 ## Project Structure
 
 ```
