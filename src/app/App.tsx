@@ -65,6 +65,7 @@ export type SellerCategory =
   | "STATIONARY";
 
 export type OrderAcceptanceMode = "DIRECT" | "PREBOOK";
+type CheckoutAddressMode = "default" | "new" | "current";
 
 interface Profile {
   id: string;
@@ -78,6 +79,8 @@ interface Profile {
   location_address?: string;
   seller_categories?: SellerCategory[];
   order_acceptance_mode?: OrderAcceptanceMode;
+  upi_id?: string; // Seller UPI ID for payment collection
+  default_delivery_address?: string; // Buyer default delivery address
   // Volunteer fields:
   status?: "pending" | "approved" | "rejected" | null;
   availability?: "full_time" | "part_time";
@@ -86,6 +89,7 @@ interface Profile {
   licenseDocUrl?: string;
   rejectionReason?: string | null;
   submittedAt?: string;
+  volunteer_upi_id?: string; // Volunteer UPI ID for earnings withdrawal
 }
 
 interface ShopReview {
@@ -136,8 +140,12 @@ interface Order {
   seller_id: string;
   seller_name: string;
   buyer_name: string;
+  buyer_phone: string;
+  buyer_lat?: number;
+  buyer_lng?: number;
   status: OrderStatus;
   total_amount: number;
+  delivery_fee: number;
   delivery_address?: string;
   otp?: string;
   created_at: string;
@@ -190,6 +198,9 @@ const INIT_ORDERS: Order[] = [];
 // constant to adjust the amount across the entire app.
 const DELIVERY_EARNING = 30; // ₹
 
+// Note: The delivery fee charged to buyers is calculated dynamically using calculateDeliveryFee()
+// DELIVERY_EARNING is the volunteer's commission per delivery (fixed rate)
+
 // ─── Utils ────────────────────────────────────────────────────────────────────
 
 function haversine(lat1: number, lng1: number, lat2: number, lng2: number) {
@@ -202,6 +213,52 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number) {
     Math.cos((lat2 * Math.PI) / 180) *
     Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+const buildGoogleMapsUrl = (lat: number, lng: number) =>
+  `https://www.google.com/maps?q=${lat},${lng}`;
+
+const buildGoogleDirectionsUrl = (lat: number, lng: number) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+
+const buildMiniMapEmbedUrl = (lat: number, lng: number) =>
+  `https://www.google.com/maps?q=${lat},${lng}&z=15&output=embed`;
+
+/**
+ * Calculates the dynamic delivery fee based on distance.
+ * @param distanceInKm - The calculated distance between buyer and seller.
+ * @returns The final delivery fee in INR.
+ */
+function calculateDeliveryFee(distanceInKm: number): number {
+  // 1. Define pricing rules
+  const BASE_FEE = 20;       // Minimum charge in ₹
+  const BASE_DISTANCE = 2;   // Distance covered by the base fee (in km)
+  const PER_KM_RATE = 10;    // Charge per extra km in ₹
+  const MAX_LIMIT_FEE = 80;  // Maximum delivery fee cap in ₹
+
+  // 2. Handle edge cases (e.g., if distance is invalid or extremely close)
+  if (!distanceInKm || distanceInKm <= 0) {
+    return BASE_FEE;
+  }
+
+  // 3. If within base distance, return the flat base fee
+  if (distanceInKm <= BASE_DISTANCE) {
+    return BASE_FEE;
+  }
+
+  // 4. Calculate extra distance and additional cost
+  const extraDistance = distanceInKm - BASE_DISTANCE;
+  const additionalCost = extraDistance * PER_KM_RATE;
+  
+  // 5. Calculate total and round up to the nearest whole rupee for simplicity
+  let totalFee = Math.ceil(BASE_FEE + additionalCost);
+
+  // 6. Enforce the maximum cap rule
+  if (totalFee > MAX_LIMIT_FEE) {
+    totalFee = MAX_LIMIT_FEE;
+  }
+
+  return totalFee;
 }
 
 async function checkShopNameAvailable(
@@ -854,10 +911,102 @@ function RegisterScreen({
   const [checkingShopName, setCheckingShopName] = useState(false);
   const [isShopNameAvailable, setIsShopNameAvailable] = useState<boolean | null>(null);
   const [locationAddress, setLocationAddress] = useState("");
+  const [manualLat, setManualLat] = useState("");
+  const [manualLng, setManualLng] = useState("");
+  const [locationSet, setLocationSet] = useState(false);
+  const [locationCoords, setLocationCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [upiId, setUpiId] = useState("");
   const [selectedCategories, setSelectedCategories] = useState<SellerCategory[]>([
     "VEGETABLES_FRUITS",
   ]);
   const [acceptanceMode, setAcceptanceMode] = useState<OrderAcceptanceMode>("DIRECT");
+
+  // Buyer onboarding field
+  const [defaultAddress, setDefaultAddress] = useState("");
+
+  const handleGetCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      showToast("Geolocation not supported by your browser", "error");
+      return;
+    }
+    
+    setFetchingLocation(true);
+    showToast("Getting your location...", "success");
+    
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        setLocationCoords({ lat: latitude, lng: longitude });
+        setLocationSet(true);
+        setManualLat(latitude.toFixed(6));
+        setManualLng(longitude.toFixed(6));
+        setFetchingLocation(false);
+        showToast("Location captured successfully! ✓", "success");
+        
+        // Try to get address from reverse geocoding (optional)
+        reverseGeocode(latitude, longitude);
+      },
+      (error) => {
+        setFetchingLocation(false);
+        console.warn("Geolocation error:", error);
+        showToast("Could not get location. Please enter manually or allow location access.", "error");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
+  const reverseGeocode = async (lat: number, lng: number) => {
+    try {
+      // Using free Nominatim API for reverse geocoding
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
+        {
+          headers: {
+            'User-Agent': 'KavalaApp/1.0'
+          }
+        }
+      );
+      const data = await response.json();
+      
+      if (data.address) {
+        const parts = [];
+        if (data.address.road) parts.push(data.address.road);
+        if (data.address.neighbourhood || data.address.suburb) {
+          parts.push(data.address.neighbourhood || data.address.suburb);
+        }
+        if (data.address.city || data.address.town || data.address.village) {
+          parts.push(data.address.city || data.address.town || data.address.village);
+        }
+        
+        const addressString = parts.join(", ");
+        if (addressString && !locationAddress) {
+          setLocationAddress(addressString);
+        }
+      }
+    } catch (error) {
+      console.warn("Reverse geocoding failed:", error);
+      // Silent fail - not critical
+    }
+  };
+
+  const handleManualLocationSet = () => {
+    const lat = parseFloat(manualLat);
+    const lng = parseFloat(manualLng);
+    
+    if (isNaN(lat) || isNaN(lng)) {
+      showToast("Please enter valid coordinates", "error");
+      return;
+    }
+    
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      showToast("Coordinates out of range. Lat: -90 to 90, Lng: -180 to 180", "error");
+      return;
+    }
+    
+    setLocationCoords({ lat, lng });
+    setLocationSet(true);
+    showToast("Location set manually! ✓", "success");
+  };
 
   const roles: { key: Role; emoji: string; title: string; desc: string }[] = [
     {
@@ -911,6 +1060,24 @@ function RegisterScreen({
         showToast("Select at least one product category", "error");
         return;
       }
+      if (!locationSet || !locationCoords) {
+        showToast("Please set your shop location", "error");
+        return;
+      }
+      if (!locationAddress.trim()) {
+        showToast("Please enter your shop address/neighborhood", "error");
+        return;
+      }
+      if (!upiId.trim()) {
+        showToast("Please enter your UPI ID for receiving payments", "error");
+        return;
+      }
+      // Basic UPI ID validation
+      const upiRegex = /^[\w.-]+@[\w.-]+$/;
+      if (!upiRegex.test(upiId.trim())) {
+        showToast("Please enter a valid UPI ID (e.g., yourname@paytm)", "error");
+        return;
+      }
     }
 
     setFetchingLocation(true);
@@ -929,6 +1096,12 @@ function RegisterScreen({
             location_address: locationAddress.trim() || "Local Neighborhood",
             seller_categories: selectedCategories,
             order_acceptance_mode: acceptanceMode,
+            upi_id: upiId.trim(),
+          }
+          : {}),
+        ...(role === "BUYER" && defaultAddress.trim()
+          ? {
+            default_delivery_address: defaultAddress.trim(),
           }
           : {}),
       };
@@ -937,6 +1110,13 @@ function RegisterScreen({
       onRegister(profile);
     };
 
+    // For sellers, use the manually set location
+    if (role === "SELLER" && locationCoords) {
+      finishRegistration(locationCoords.lat, locationCoords.lng);
+      return;
+    }
+
+    // For buyers and volunteers, try to get current location
     if (navigator.geolocation) {
       showToast("Requesting device location...", "success");
       navigator.geolocation.getCurrentPosition(
@@ -1024,6 +1204,34 @@ function RegisterScreen({
           </div>
         </div>
 
+        {/* ─── Buyer Default Address Section ─── */}
+        {role === "BUYER" && (
+          <div className="bg-white rounded-2xl p-4 space-y-3 border border-[#e0d8c8] animate-fadeIn">
+            <div className="border-b border-[#e0d8c8] pb-2">
+              <h3 className="text-[#2d5a27] font-bold text-sm">🏠 Set Default Delivery Address</h3>
+              <p className="text-[#5a5a4a] text-xs mt-0.5">This will be your default address for orders (you can change it later)</p>
+            </div>
+
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
+                Delivery Address (Optional)
+              </label>
+              <textarea
+                placeholder="e.g. House No, Street Name, Landmark, Area"
+                value={defaultAddress}
+                onChange={(e) => setDefaultAddress(e.target.value)}
+                disabled={fetchingLocation}
+                rows={3}
+                className="w-full bg-[#f5f0e8] rounded-xl px-4 py-3 text-[#2a2a1a] text-sm outline-none resize-none"
+                style={{ border: "0.5px solid #e0d8c8" }}
+              />
+              <p className="text-[#5a5a4a] text-[10px] mt-1">
+                You can add or change this address when placing orders
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* ─── Seller Onboarding Section ─── */}
         {role === "SELLER" && (
           <div className="bg-white rounded-2xl p-4 space-y-4 border border-[#e0d8c8] animate-fadeIn">
@@ -1065,10 +1273,113 @@ function RegisterScreen({
               </div>
             </div>
 
+            {/* Location Selection */}
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
+                Shop Location Coordinates
+              </label>
+              <p className="text-[#5a5a4a] text-[10px] mb-2">
+                We need your exact location to show your shop to nearby buyers (20km radius)
+              </p>
+              
+              {!locationSet ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleGetCurrentLocation}
+                    disabled={fetchingLocation}
+                    className="w-full h-11 bg-[#2d5a27] text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    <MapPin size={16} />
+                    {fetchingLocation ? "Getting Location..." : "Use Current Location (Recommended)"}
+                  </button>
+                  
+                  <div className="relative">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-[#e0d8c8]"></div>
+                    </div>
+                    <div className="relative flex justify-center text-xs">
+                      <span className="bg-white px-2 text-[#5a5a4a]">or enter manually</span>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[#5a5a4a] text-[10px] block mb-1">Latitude</label>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        placeholder="10.5276"
+                        value={manualLat}
+                        onChange={(e) => setManualLat(e.target.value)}
+                        disabled={fetchingLocation}
+                        className="w-full h-10 bg-[#f5f0e8] rounded-lg px-3 text-[#2a2a1a] text-xs outline-none"
+                        style={{ border: "0.5px solid #e0d8c8" }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[#5a5a4a] text-[10px] block mb-1">Longitude</label>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        placeholder="76.2144"
+                        value={manualLng}
+                        onChange={(e) => setManualLng(e.target.value)}
+                        disabled={fetchingLocation}
+                        className="w-full h-10 bg-[#f5f0e8] rounded-lg px-3 text-[#2a2a1a] text-xs outline-none"
+                        style={{ border: "0.5px solid #e0d8c8" }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleManualLocationSet}
+                    disabled={fetchingLocation || !manualLat || !manualLng}
+                    className="w-full h-9 bg-white text-[#2d5a27] font-medium rounded-lg text-xs border border-[#2d5a27] disabled:opacity-40"
+                  >
+                    Set Manual Location
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-green-50 rounded-xl p-3 border border-green-200">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <Check size={14} className="text-[#2d5a27]" strokeWidth={3} />
+                      <span className="text-[#2d5a27] font-bold text-xs">Location Set!</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocationSet(false);
+                        setLocationCoords(null);
+                        setManualLat("");
+                        setManualLng("");
+                      }}
+                      className="text-[#2d5a27] text-[10px] underline"
+                    >
+                      Change
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-[#5a5a4a] space-y-0.5">
+                    <div>Lat: {locationCoords?.lat.toFixed(6)}</div>
+                    <div>Lng: {locationCoords?.lng.toFixed(6)}</div>
+                  </div>
+                  <a
+                    href={`https://www.google.com/maps?q=${locationCoords?.lat},${locationCoords?.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#2d5a27] text-[10px] underline mt-2 inline-block"
+                  >
+                    View on Google Maps →
+                  </a>
+                </div>
+              )}
+            </div>
+
             {/* Location / Locality Address */}
             <div>
               <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
-                Shop Location / Neighborhood
+                Shop Address / Neighborhood
               </label>
               <input
                 type="text"
@@ -1079,6 +1390,28 @@ function RegisterScreen({
                 className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none"
                 style={{ border: "0.5px solid #e0d8c8" }}
               />
+              <p className="text-[#5a5a4a] text-[10px] mt-1">
+                {locationSet ? "Auto-filled from GPS (you can edit)" : "Will auto-fill when you set location"}
+              </p>
+            </div>
+
+            {/* UPI ID for Payment Collection */}
+            <div>
+              <label className="text-[#2a2a1a] text-xs font-semibold block mb-1">
+                UPI ID for Payment Collection
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. yourname@paytm, 9876543210@upi"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value.toLowerCase())}
+                disabled={fetchingLocation}
+                className="w-full h-11 bg-[#f5f0e8] rounded-xl px-4 text-[#2a2a1a] text-sm outline-none font-mono"
+                style={{ border: "0.5px solid #e0d8c8" }}
+              />
+              <p className="text-[#5a5a4a] text-[10px] mt-1">
+                💰 Buyers will scan your UPI QR code to pay for orders
+              </p>
             </div>
 
             {/* Product Categories Checklist */}
@@ -1427,20 +1760,60 @@ function BuyerHome({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedShop, setSelectedShop] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [userLocationName, setUserLocationName] = useState<string | null>(null);
+
+  const uLat = user?.latitude ?? FALLBACK_LAT;
+  const uLng = user?.longitude ?? FALLBACK_LNG;
+
+  // Fetch user's location name on mount
+  useEffect(() => {
+    const fetchLocationName = async () => {
+      if (uLat === FALLBACK_LAT && uLng === FALLBACK_LNG) {
+        setUserLocationName(null);
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${uLat}&lon=${uLng}&zoom=14&addressdetails=1`,
+          {
+            headers: {
+              'User-Agent': 'KavalaApp/1.0'
+            }
+          }
+        );
+        const data = await response.json();
+        
+        if (data.address) {
+          // Get the most relevant place name
+          const placeName = 
+            data.address.neighbourhood || 
+            data.address.suburb || 
+            data.address.city || 
+            data.address.town || 
+            data.address.village || 
+            data.address.county ||
+            "Your Area";
+          setUserLocationName(placeName);
+        }
+      } catch (error) {
+        console.warn("Failed to fetch location name:", error);
+        setUserLocationName(null);
+      }
+    };
+
+    fetchLocationName();
+  }, [uLat, uLng]);
 
   useEffect(() => {
     const t = setTimeout(() => setLoading(false), 800);
     return () => clearTimeout(t);
   }, []);
 
-  const uLat = user?.latitude ?? FALLBACK_LAT;
-  const uLng = user?.longitude ?? FALLBACK_LNG;
-
   // Build a human-readable location label for the header.
-  // If the user has real GPS coordinates (not the 0,0 fallback), show "Near you (20 km)".
-  // If coordinates are unavailable, show nothing so the header stays clean.
+  // Shows actual place name if available, otherwise generic "Near you"
   const locationLabel = (uLat !== FALLBACK_LAT || uLng !== FALLBACK_LNG)
-    ? "Near you (20 km)"
+    ? (userLocationName ? `${userLocationName} (20 km)` : "Near you (20 km)")
     : null;
 
   const visibleProducts = products.filter((p) => {
@@ -1814,27 +2187,91 @@ function SanchiScreen({
   onPlaceOrder,
   navigate,
   showToast,
+  sellers,
+  products,
 }: {
   user: Profile | null;
   cart: CartItem[];
   cartTotal: number;
   cartCount: number;
   updateQty: (id: string, delta: number) => void;
-  onPlaceOrder: (address: string) => void;
+  onPlaceOrder: (address: string, location?: { lat?: number; lng?: number }) => void;
   navigate: (s: Screen) => void;
   showToast: (m: string, t?: "success" | "error") => void;
+  sellers: Profile[];
+  products: Product[];
 }) {
   const [showSheet, setShowSheet] = useState(false);
+  const [addressMode, setAddressMode] = useState<CheckoutAddressMode>("default");
   const [address, setAddress] = useState("");
+  const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [placing, setPlacing] = useState(false);
 
-  const handleConfirm = () => {
-    if (!address.trim()) { showToast("Enter delivery address", "error"); return; }
+  const hasDefaultAddress = user?.default_delivery_address && user.default_delivery_address.trim().length > 0;
+
+  // Initialize address mode based on whether user has default address
+  useEffect(() => {
+    if (hasDefaultAddress) {
+      setAddressMode("default");
+      setAddress(user.default_delivery_address || "");
+    } else {
+      setAddressMode("new");
+      setAddress("");
+    }
+  }, [hasDefaultAddress, user?.default_delivery_address]);
+
+  const resolveCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      showToast("Geolocation is not supported by your browser", "error");
+      return Promise.resolve(null);
+    }
+
+    return new Promise<{ lat: number; lng: number } | null>((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+        () => {
+          showToast("Could not read your current location. Please allow location access.", "error");
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+      );
+    });
+  };
+
+  const handleConfirm = async () => {
+    const finalAddress = addressMode === "default" && hasDefaultAddress 
+      ? user?.default_delivery_address || ""
+      : address;
+
+    let finalLocation = addressMode === "current"
+      ? currentLocation
+      : user?.latitude && user?.longitude
+        ? { lat: user.latitude, lng: user.longitude }
+        : null;
+
+    if (addressMode === "current" && !finalLocation) {
+      finalLocation = await resolveCurrentLocation();
+      if (finalLocation) setCurrentLocation(finalLocation);
+    }
+
+    if (!finalAddress.trim() && addressMode !== "current") { 
+      showToast("Enter delivery address", "error"); 
+      return; 
+    }
+
+    if (addressMode === "current" && !finalLocation) {
+      showToast("Please enable current location to use this option", "error");
+      return;
+    }
+    
     setPlacing(true);
     setTimeout(() => {
       setPlacing(false);
       setShowSheet(false);
-      onPlaceOrder(address);
+      onPlaceOrder(
+        addressMode === "current" ? "Current location" : finalAddress,
+        finalLocation || undefined
+      );
     }, 900);
   };
 
@@ -1985,13 +2422,118 @@ function SanchiScreen({
               <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">
                 Delivery address
               </label>
-              <textarea
-                placeholder="House no., street, landmark…"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full h-20 bg-[#f5f0e8] rounded-xl px-4 py-3 text-[#2a2a1a] text-sm outline-none resize-none focus:outline-none"
-                style={{ border: "0.5px solid #e0d8c8" }}
-              />
+              
+              <div className="space-y-2 mb-3">
+                {hasDefaultAddress && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddressMode("default");
+                      setAddress(user?.default_delivery_address || "");
+                      setCurrentLocation(null);
+                    }}
+                    className={`w-full p-3 rounded-xl text-left transition-all ${
+                      addressMode === "default"
+                        ? "bg-green-50 border-2 border-[#2d5a27]"
+                        : "bg-[#f5f0e8] border border-[#e0d8c8]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-semibold text-xs text-[#2a2a1a]">
+                        🏠 Use Default Address
+                      </span>
+                      {addressMode === "default" && (
+                        <Check size={14} className="text-[#2d5a27]" strokeWidth={3} />
+                      )}
+                    </div>
+                    <p className="text-xs text-[#5a5a4a] leading-relaxed">
+                      {user?.default_delivery_address}
+                    </p>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setAddressMode("current");
+                    const location = await resolveCurrentLocation();
+                    if (location) {
+                      setCurrentLocation(location);
+                    } else {
+                      setAddressMode(hasDefaultAddress ? "default" : "new");
+                    }
+                  }}
+                  className={`w-full p-3 rounded-xl text-left transition-all ${
+                    addressMode === "current"
+                      ? "bg-blue-50 border-2 border-blue-600"
+                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-semibold text-xs text-[#2a2a1a]">
+                      📍 Use Current Location
+                    </span>
+                    {addressMode === "current" && (
+                      <Check size={14} className="text-blue-700" strokeWidth={3} />
+                    )}
+                  </div>
+                  <p className="text-xs text-[#5a5a4a] leading-relaxed">
+                    Deliver to where you are right now.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddressMode("new");
+                    setAddress("");
+                    setCurrentLocation(null);
+                  }}
+                  className={`w-full p-3 rounded-xl text-left transition-all ${
+                    addressMode === "new"
+                      ? "bg-green-50 border-2 border-[#2d5a27]"
+                      : "bg-[#f5f0e8] border border-[#e0d8c8]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-xs text-[#2a2a1a]">
+                      📝 Enter New Address
+                    </span>
+                    {addressMode === "new" && (
+                      <Check size={14} className="text-[#2d5a27]" strokeWidth={3} />
+                    )}
+                  </div>
+                </button>
+              </div>
+
+              {(addressMode === "new" || (!hasDefaultAddress && addressMode !== "current")) && (
+                <textarea
+                  placeholder="House no., street, landmark…"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="w-full h-20 bg-[#f5f0e8] rounded-xl px-4 py-3 text-[#2a2a1a] text-sm outline-none resize-none focus:outline-none"
+                  style={{ border: "0.5px solid #e0d8c8" }}
+                />
+              )}
+
+              {addressMode === "current" && currentLocation && (
+                <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-blue-800">
+                    <span>Current location selected</span>
+                    <a
+                      href={buildGoogleMapsUrl(currentLocation.lat, currentLocation.lng)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline"
+                    >
+                      Open map
+                    </a>
+                  </div>
+                  <div className="text-[11px] text-blue-700">
+                    Lat: {currentLocation.lat.toFixed(6)} | Lng: {currentLocation.lng.toFixed(6)}
+                  </div>
+                </div>
+              )}
             </div>
 
             <button
@@ -2528,6 +3070,33 @@ const uploadDocument = async (userId: string, fieldName: string, file: File): Pr
   return uploadToCloudinaryWithRetry(compressedBlob, `kavala/volunteer_docs/${userId}/${fieldName}`);
 };
 
+// ─── UPI QR Code Generation ───────────────────────────────────────────────────
+
+/** Generate UPI payment URL according to NPCI standard */
+const generateUPIPaymentURL = (
+  upiId: string,
+  payeeName: string,
+  amount: number,
+  transactionNote: string = "Payment"
+): string => {
+  const params = new URLSearchParams({
+    pa: upiId, // Payee address (UPI ID)
+    pn: payeeName, // Payee name
+    am: amount.toFixed(2), // Amount
+    cu: "INR", // Currency
+    tn: transactionNote, // Transaction note
+  });
+  return `upi://pay?${params.toString()}`;
+};
+
+/** Generate QR code data URL for UPI payment using qrcode library approach
+ *  Since we don't have a QR library installed, we'll use a free QR code API */
+const generateUPIQRCode = (upiPaymentURL: string): string => {
+  // Using goqr.me free API to generate QR code
+  const encodedURL = encodeURIComponent(upiPaymentURL);
+  return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodedURL}`;
+};
+
 function AddProductSheet({
   user,
   onClose,
@@ -2546,6 +3115,10 @@ function AddProductSheet({
   const [desc, setDesc] = useState("");
   const [inStock, setInStock] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const cats: ProductCategory[] = [
     "VEGETABLES_FRUITS",
@@ -2555,7 +3128,41 @@ function AddProductSheet({
     "STATIONARY",
   ];
 
-  const handleSave = () => {
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    // Validate file type
+    if (!file.type.startsWith("image/")) {
+      showToast("Please select an image file", "error");
+      return;
+    }
+    
+    // Validate file size (max 10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      showToast("Image size must be less than 10MB", "error");
+      return;
+    }
+    
+    setImageFile(file);
+    
+    // Create preview
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      setImagePreview(event.target?.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveImage = () => {
+    setImageFile(null);
+    setImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleSave = async () => {
     if (!name.trim()) { showToast("Enter product name", "error"); return; }
     if (!price || isNaN(Number(price)) || Number(price) <= 0) {
       showToast("Enter valid price", "error");
@@ -2565,9 +3172,35 @@ function AddProductSheet({
       showToast("Enter valid quantity available", "error");
       return;
     }
+    
     const qty = Math.max(0, Number(stockQty));
     setSaving(true);
-    setTimeout(() => {
+    
+    try {
+      let imageUrl: string | undefined = undefined;
+      
+      // Upload image if one was selected
+      if (imageFile) {
+        setUploading(true);
+        showToast("Uploading image...", "success");
+        
+        try {
+          const compressedBlob = await compressImage(imageFile, 1200, 1200, 0.85);
+          imageUrl = await uploadToCloudinaryWithRetry(
+            compressedBlob, 
+            `kavala/products/${user?.id || 'seller'}`, 
+            3
+          );
+          showToast("Image uploaded successfully!", "success");
+        } catch (uploadErr: any) {
+          console.error("Image upload failed:", uploadErr);
+          showToast("Image upload failed. Product will be added without image.", "error");
+          // Continue without image rather than failing completely
+        } finally {
+          setUploading(false);
+        }
+      }
+      
       const p: Product = {
         id: `p-${Date.now()}`,
         seller_id: user?.id ?? "seller-1",
@@ -2580,10 +3213,15 @@ function AddProductSheet({
         is_in_stock: qty > 0 && inStock,
         latitude: user?.latitude ?? FALLBACK_LAT,
         longitude: user?.longitude ?? FALLBACK_LNG,
+        image_url: imageUrl,
       };
-      setSaving(false);
+      
       onAdd(p);
-    }, 600);
+    } catch (err: any) {
+      showToast("Failed to add product: " + err.message, "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -2609,13 +3247,37 @@ function AddProductSheet({
         </div>
 
         <div className="px-6 pt-5 pb-10 space-y-5">
-          {/* Image placeholder */}
-          <div
-            className="w-full h-32 bg-[#f5f0e8] rounded-2xl flex flex-col items-center justify-center gap-2"
-            style={{ border: "1.5px dashed #e0d8c8" }}
-          >
-            <Camera size={22} color="#5a5a4a" />
-            <span className="text-[#5a5a4a] text-sm">Add photo</span>
+          {/* Image upload area */}
+          <div>
+            <label className="text-[#2a2a1a] text-sm font-semibold block mb-2">Product Image</label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageSelect}
+              className="hidden"
+            />
+            {imagePreview ? (
+              <div className="relative w-full h-48 bg-[#f5f0e8] rounded-2xl overflow-hidden" style={{ border: "0.5px solid #e0d8c8" }}>
+                <img src={imagePreview} alt="Product preview" className="w-full h-full object-cover" />
+                <button
+                  onClick={handleRemoveImage}
+                  className="absolute top-2 right-2 w-8 h-8 bg-white/90 rounded-full flex items-center justify-center shadow-md hover:bg-white transition-colors"
+                >
+                  <X size={18} color="#dc2626" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                type="button"
+                className="w-full h-32 bg-[#f5f0e8] rounded-2xl flex flex-col items-center justify-center gap-2 hover:bg-[#ebe5dc] transition-colors"
+                style={{ border: "1.5px dashed #e0d8c8" }}
+              >
+                <Camera size={22} color="#5a5a4a" />
+                <span className="text-[#5a5a4a] text-sm">Add photo</span>
+              </button>
+            )}
           </div>
 
           <div>
@@ -2704,10 +3366,10 @@ function AddProductSheet({
 
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || uploading}
             className="w-full h-14 bg-[#2d5a27] text-white font-bold rounded-full text-base disabled:opacity-60"
           >
-            {saving ? "Listing…" : "List Product"}
+            {uploading ? "Uploading Image..." : saving ? "Listing…" : "List Product"}
           </button>
         </div>
       </div>
@@ -2729,6 +3391,7 @@ function VolunteerDashboard({
   onWithdraw,
   pendingOrders,
   products,
+  sellers,
 }: {
   user: Profile | null;
   readyOrders: Order[];
@@ -2741,6 +3404,7 @@ function VolunteerDashboard({
   onWithdraw: (amount: number) => Promise<void>;
   pendingOrders: Order[];
   products: Product[];
+  sellers: Profile[];
 }) {
   const [activeTab, setActiveTab] = useState<"deliveries" | "earnings">("deliveries");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -2753,6 +3417,10 @@ function VolunteerDashboard({
   const [celebrated, setCelebrated] = useState(false);
   const [showWithdrawDialog, setShowWithdrawDialog] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"cod" | "upi" | null>(null);
+  const [upiTransactionId, setUpiTransactionId] = useState("");
+  const [showPaymentScreen, setShowPaymentScreen] = useState(false);
+  const [completedOrderEarning, setCompletedOrderEarning] = useState<number>(0);
 
   // ── Earnings calculations ─────────────────────────────────────────────────
   const [cachedTotals] = useState<{ total: number; today: number }>(() => {
@@ -2817,12 +3485,9 @@ function VolunteerDashboard({
   const handleOtp = (otp: string) => {
     if (!delivery) return;
     if (otp === delivery.otp) {
-      onComplete(delivery.id);
-      setCelebrated(true);
-      setTimeout(() => {
-        setCelebrated(false);
-        setDelivery(null);
-      }, 3500);
+      // First show payment collection screen before completing
+      setOtpOrder(delivery);
+      setShowPaymentScreen(true);
     } else {
       setOtpErr(true);
       setResetKey((k) => k + 1);
@@ -2831,7 +3496,26 @@ function VolunteerDashboard({
     }
   };
 
-  // Celebration screen
+  const handlePaymentCollected = () => {
+    if (!otpOrder) return;
+    // Store the delivery fee before clearing otpOrder for celebration screen
+    setCompletedOrderEarning(DELIVERY_EARNING);
+    onComplete(otpOrder.id);
+    setCelebrated(true);
+    // Clear all related states immediately to prevent re-rendering other screens
+    setOtpOrder(null);
+    setShowPaymentScreen(false);
+    setPaymentMethod(null);
+    setUpiTransactionId("");
+    setOtpErr(false);
+    setTimeout(() => {
+      setCelebrated(false);
+      setDelivery(null);
+      setCompletedOrderEarning(0);
+    }, 3500);
+  };
+
+  // Celebration screen (highest priority - must come first)
   if (celebrated) {
     return (
       <div
@@ -2843,13 +3527,189 @@ function VolunteerDashboard({
         <p className="text-[#5a5a4a] text-base">
           Thank you for helping your community, {user?.full_name?.split(" ")[0]}!
         </p>
-        <p className="text-[#2d5a27] font-semibold mt-3">+₹{DELIVERY_EARNING} earned 🎯</p>
+        <p className="text-[#2d5a27] font-semibold mt-3">+₹{completedOrderEarning || DELIVERY_EARNING} earned 🎯</p>
       </div>
     );
   }
 
-  // Active delivery view
-  if (delivery) {
+  // Payment collection screen (after OTP verification) - only show if not celebrating
+  if (otpOrder && showPaymentScreen && !celebrated) {
+    // Find seller profile to get UPI ID
+    const sellerProfile = sellers.find(s => s.id === otpOrder.seller_id);
+    const hasUPI = sellerProfile?.upi_id && sellerProfile.upi_id.trim().length > 0;
+    
+    return (
+      <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
+        <div className="bg-white px-4 pt-12 pb-4" style={{ borderBottom: "0.5px solid #e0d8c8" }}>
+          <div className="text-lg font-bold text-[#2a2a1a]">💳 Collect Payment</div>
+          <div className="text-[#5a5a4a] text-sm mt-0.5">{otpOrder.id}</div>
+        </div>
+        
+        <div className="px-4 pt-5 space-y-4">
+          {/* Payment Summary */}
+          <div className="bg-white rounded-2xl p-4 space-y-3" style={{ border: "0.5px solid #e0d8c8" }}>
+            <div className="font-semibold text-[#2a2a1a] text-sm">Payment Due</div>
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-[#5a5a4a]">Order Amount</span>
+                <span className="text-[#2a2a1a] font-medium">₹{otpOrder.total_amount}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-[#5a5a4a]">Delivery Fee</span>
+                <span className="text-[#2a2a1a] font-medium">₹{otpOrder.delivery_fee}</span>
+              </div>
+              <div className="pt-2 border-t border-[#e0d8c8] flex justify-between">
+                <span className="font-bold text-[#2a2a1a]">Total to Collect</span>
+                <span className="text-2xl font-bold text-[#2d5a27]">₹{otpOrder.total_amount + otpOrder.delivery_fee}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Payment Method Selection */}
+          <div className="bg-white rounded-2xl p-4 space-y-3" style={{ border: "0.5px solid #e0d8c8" }}>
+            <div className="font-semibold text-[#2a2a1a] text-sm">Payment Method</div>
+            
+            {!paymentMethod ? (
+              <div className="space-y-2">
+                <button
+                  onClick={() => setPaymentMethod("cod")}
+                  className="w-full p-4 rounded-xl border-2 border-[#e0d8c8] hover:border-[#2d5a27] transition-all text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <span className="text-xl">💵</span>
+                    </div>
+                    <div>
+                      <div className="font-semibold text-[#2a2a1a]">Cash on Delivery</div>
+                      <div className="text-xs text-[#5a5a4a]">Collect cash from buyer</div>
+                    </div>
+                  </div>
+                </button>
+                
+                {hasUPI && (
+                  <button
+                    onClick={() => setPaymentMethod("upi")}
+                    className="w-full p-4 rounded-xl border-2 border-[#e0d8c8] hover:border-[#2d5a27] transition-all text-left"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
+                        <span className="text-xl">📱</span>
+                      </div>
+                      <div>
+                        <div className="font-semibold text-[#2a2a1a]">UPI Payment</div>
+                        <div className="text-xs text-[#5a5a4a]">Buyer scans QR to pay seller</div>
+                      </div>
+                    </div>
+                  </button>
+                )}
+              </div>
+            ) : paymentMethod === "cod" ? (
+              <div className="space-y-3">
+                <div className="p-4 bg-green-50 border border-green-200 rounded-xl">
+                  <div className="font-semibold text-green-800 text-sm mb-2">💵 Cash Collection</div>
+                  <div className="text-xs text-green-700 mb-3">
+                    Collect ₹{otpOrder.total_amount + otpOrder.delivery_fee} in cash from the buyer.
+                  </div>
+                  <button
+                    onClick={handlePaymentCollected}
+                    className="w-full h-11 bg-green-600 text-white font-bold rounded-lg text-sm"
+                  >
+                    Cash Received ✓
+                  </button>
+                </div>
+                <button
+                  onClick={() => setPaymentMethod(null)}
+                  className="w-full text-center text-xs text-[#5a5a4a] underline"
+                >
+                  Change payment method
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl space-y-3">
+                  <div className="font-semibold text-blue-800 text-sm">📱 UPI Payment</div>
+                  <div className="text-xs text-blue-700">
+                    Show this QR to the buyer to scan and pay the seller directly.
+                  </div>
+                  
+                  <div className="text-center">
+                    <div className="inline-block bg-white p-3 rounded-xl shadow-sm border border-blue-200">
+                      <img
+                        src={generateUPIQRCode(generateUPIPaymentURL(
+                          sellerProfile?.upi_id || "",
+                          sellerProfile?.shop_name || sellerProfile?.full_name || "",
+                          otpOrder.total_amount + otpOrder.delivery_fee,
+                          `Order ${otpOrder.id}`
+                        ))}
+                        alt="UPI QR Code"
+                        className="w-48 h-48 object-contain"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Crect fill='%23f0f8ff' width='200' height='200'/%3E%3Ctext x='50%25' y='50%25' font-family='Arial' font-size='12' fill='%235a5a4a' text-anchor='middle' dy='.3em'%3EQR Code Loading...%3C/text%3E%3C/svg%3E";
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-lg p-3 border border-blue-200">
+                    <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wider mb-1">UPI ID</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-sm text-[#2a2a1a] font-semibold break-all">{sellerProfile?.upi_id}</span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(sellerProfile?.upi_id || "");
+                          showToast("UPI ID copied!", "success");
+                        }}
+                        className="text-xs text-blue-600 font-semibold underline shrink-0"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-blue-800 uppercase tracking-wider mb-1 block">Enter Last 4 Digits of UPI Transaction ID</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 1234"
+                      value={upiTransactionId}
+                      onChange={(e) => setUpiTransactionId(e.target.value.slice(0, 4))}
+                      className="w-full h-10 bg-white border border-blue-200 rounded-lg px-3 text-sm font-mono"
+                      maxLength={4}
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      if (upiTransactionId.length === 4) {
+                        handlePaymentCollected();
+                      } else {
+                        showToast("Please enter the last 4 digits of the transaction ID", "error");
+                      }
+                    }}
+                    className="w-full h-11 bg-blue-600 text-white font-bold rounded-lg text-sm"
+                  >
+                    Verify & Complete
+                  </button>
+                </div>
+                <button
+                  onClick={() => {
+                    setPaymentMethod(null);
+                    setUpiTransactionId("");
+                  }}
+                  className="w-full text-center text-xs text-[#5a5a4a] underline"
+                >
+                  Change payment method
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Active delivery view - only show if not celebrating
+  if (delivery && !celebrated) {
     return (
       <div className="min-h-screen bg-[#f5f0e8]" style={{ fontFamily: "Inter, sans-serif" }}>
         <div
@@ -2876,6 +3736,41 @@ function VolunteerDashboard({
             <div className="text-[#5a5a4a] text-sm mb-3">
               {delivery.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
             </div>
+            
+            {/* Buyer Contact Info */}
+            <div className="bg-[#f0f8ff] rounded-lg p-3 mb-3 border border-blue-200">
+              <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wider mb-1">Buyer Contact</div>
+              <div className="flex items-center justify-between">
+                <span className="text-blue-900 font-semibold text-sm">{delivery.buyer_name}</span>
+                <a
+                  href={`tel:${delivery.buyer_phone}`}
+                  className="bg-blue-600 text-white px-3 py-1 rounded-full text-xs font-semibold"
+                >
+                  📞 Call
+                </a>
+              </div>
+              {(delivery.buyer_lat && delivery.buyer_lng) && (
+                <div className="flex gap-2 mt-2">
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${delivery.buyer_lat},${delivery.buyer_lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 bg-blue-50 text-blue-700 px-3 py-2 rounded-lg text-xs font-semibold text-center border border-blue-200"
+                  >
+                    🗺️ Get Directions
+                  </a>
+                  <a
+                    href={`https://www.google.com/maps?q=${delivery.buyer_lat},${delivery.buyer_lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 bg-green-50 text-green-700 px-3 py-2 rounded-lg text-xs font-semibold text-center border border-green-200"
+                  >
+                    📍 View Location
+                  </a>
+                </div>
+              )}
+            </div>
+
             {delivery.delivery_address && (
               <div className="flex items-start gap-1.5 text-[#5a5a4a] text-sm">
                 <MapPin size={13} className="mt-0.5 flex-shrink-0" />
@@ -2993,6 +3888,43 @@ function VolunteerDashboard({
                       <div className="text-[#5a5a4a] text-xs">
                         {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
                       </div>
+                          <div className="bg-[#f0f8ff] rounded-lg p-3 space-y-2 border border-blue-200">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-blue-900 font-semibold text-sm">{order.buyer_name}</span>
+                              {order.buyer_phone && (
+                                <a
+                                  href={`tel:${order.buyer_phone}`}
+                                  className="bg-blue-600 text-white px-3 py-1 rounded-full text-xs font-semibold"
+                                >
+                                  📞 Call
+                                </a>
+                              )}
+                            </div>
+                            {order.delivery_address && (
+                              <div className="flex items-start gap-1.5 text-[#5a5a4a] text-xs">
+                                <MapPin size={11} className="mt-0.5 flex-shrink-0" />
+                                <span>{order.delivery_address}</span>
+                              </div>
+                            )}
+                            {order.buyer_lat && order.buyer_lng && (
+                              <div className="space-y-2">
+                                <iframe
+                                  title={`Map preview for ${order.id}`}
+                                  src={buildMiniMapEmbedUrl(order.buyer_lat, order.buyer_lng)}
+                                  className="w-full h-32 rounded-lg border border-blue-200"
+                                  loading="lazy"
+                                />
+                                <a
+                                  href={buildGoogleDirectionsUrl(order.buyer_lat, order.buyer_lng)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 bg-white text-blue-700 px-3 py-1.5 rounded-full text-xs font-semibold border border-blue-200"
+                                >
+                                  🗺️ Open location
+                                </a>
+                              </div>
+                            )}
+                          </div>
                       {order.delivery_address && (
                         <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
                           <MapPin size={11} />
@@ -3049,12 +3981,35 @@ function VolunteerDashboard({
                         <div className="text-[#5a5a4a] text-xs">
                           {order.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
                         </div>
-                        {order.delivery_address && (
-                          <div className="flex items-center gap-1 text-[#5a5a4a] text-xs">
-                            <MapPin size={11} />
-                            <span>{order.delivery_address}</span>
+                        <div className="bg-[#f0f8ff] rounded-lg p-3 space-y-2 border border-blue-200">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-blue-900 font-semibold text-sm">{order.buyer_name}</span>
+                            {order.buyer_phone && (
+                              <a
+                                href={`tel:${order.buyer_phone}`}
+                                className="bg-blue-600 text-white px-3 py-1 rounded-full text-xs font-semibold"
+                              >
+                                📞 Call
+                              </a>
+                            )}
                           </div>
-                        )}
+                          {order.delivery_address && (
+                            <div className="flex items-start gap-1.5 text-[#5a5a4a] text-xs">
+                              <MapPin size={11} className="mt-0.5 flex-shrink-0" />
+                              <span>{order.delivery_address}</span>
+                            </div>
+                          )}
+                          {order.buyer_lat && order.buyer_lng && (
+                            <a
+                              href={buildGoogleDirectionsUrl(order.buyer_lat, order.buyer_lng)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-600 underline text-xs"
+                            >
+                              📍 Open location
+                            </a>
+                          )}
+                        </div>
                         <div className="flex items-center justify-between pt-1">
                           <span className="text-[#2d5a27] font-bold">₹{order.total_amount}</span>
                           {!alreadyAccepted && (
@@ -3267,8 +4222,43 @@ function VolunteerDashboard({
               )}
 
               <div className="bg-[#f5f0e8] rounded-xl p-3" style={{ border: "0.5px solid #e0d8c8" }}>
-                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Buyer</div>
-                <div className="text-[#2a2a1a] font-semibold text-sm">{selectedOrder.buyer_name}</div>
+                <div className="text-[10px] font-bold text-[#5a5a4a] uppercase tracking-wider mb-1">Buyer Contact & Location</div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#2a2a1a] font-semibold text-sm">{selectedOrder.buyer_name}</span>
+                    <a
+                      href={`tel:${selectedOrder.buyer_phone}`}
+                      className="flex items-center gap-1 bg-[#2d5a27] text-white px-3 py-1 rounded-full text-xs font-semibold"
+                    >
+                      📞 Call
+                    </a>
+                  </div>
+                  {(selectedOrder.buyer_lat && selectedOrder.buyer_lng) && (
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${selectedOrder.buyer_lat},${selectedOrder.buyer_lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 bg-blue-50 text-blue-700 px-3 py-1 rounded-full text-xs font-semibold border border-blue-200"
+                      >
+                        🗺️ Get Directions
+                      </a>
+                      <a
+                        href={`https://www.google.com/maps?q=${selectedOrder.buyer_lat},${selectedOrder.buyer_lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 bg-green-50 text-green-700 px-3 py-1 rounded-full text-xs font-semibold border border-green-200"
+                      >
+                        📍 View on Map
+                      </a>
+                    </div>
+                  )}
+                  {selectedOrder.buyer_phone && (
+                    <div className="text-xs text-[#5a5a4a]">
+                      Phone: {selectedOrder.buyer_phone}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <button
@@ -3385,6 +4375,7 @@ function VolunteerRegistrationForm({
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [idFile, setIdFile] = useState<File | null>(null);
   const [licenseFile, setLicenseFile] = useState<File | null>(null);
+  const [volunteerUpiId, setVolunteerUpiId] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -3396,6 +4387,16 @@ function VolunteerRegistrationForm({
     }
     if (!idFile || !licenseFile) {
       showToast("Please upload both ID document and Driving License", "error");
+      return;
+    }
+    if (!volunteerUpiId.trim()) {
+      showToast("Please enter your UPI ID to receive earnings", "error");
+      return;
+    }
+    // Basic UPI ID validation
+    const upiRegex = /^[\w.-]+@[\w.-]+$/;
+    if (!upiRegex.test(volunteerUpiId.trim())) {
+      showToast("Please enter a valid UPI ID (e.g., yourname@paytm)", "error");
       return;
     }
 
@@ -3413,6 +4414,7 @@ function VolunteerRegistrationForm({
         ageConfirmed,
         idDocUrl,
         licenseDocUrl,
+        volunteer_upi_id: volunteerUpiId.trim(),
         submittedAt: new Date().toISOString(),
       });
 
@@ -3538,6 +4540,22 @@ function VolunteerRegistrationForm({
                 </div>
               )}
             </div>
+          </div>
+
+          {/* UPI ID for Earnings */}
+          <div className="space-y-1.5">
+            <label className="text-[#2a2a1a] text-xs font-semibold block">UPI ID for Receiving Earnings</label>
+            <input
+              type="text"
+              placeholder="e.g. yourname@paytm, 9876543210@upi"
+              value={volunteerUpiId}
+              onChange={(e) => setVolunteerUpiId(e.target.value.toLowerCase())}
+              className="w-full h-11 bg-white rounded-xl px-4 text-[#2a2a1a] text-sm outline-none font-mono focus:border-[#2d5a27]"
+              style={{ border: "0.5px solid #e0d8c8" }}
+            />
+            <p className="text-[#5a5a4a] text-[10px]">
+              💰 Your delivery earnings will be transferred to this UPI ID
+            </p>
           </div>
 
           <button
@@ -3938,7 +4956,6 @@ function AdminPanel({
 
 
 
-
 // ─── Root App ─────────────────────────────────────────────────────────────────
 
 interface ToastItem {
@@ -4275,42 +5292,63 @@ export default function App() {
   }, []);
 
   const handlePlaceOrder = useCallback(
-    async (address: string) => {
+    async (address: string, location?: { lat?: number; lng?: number }) => {
       if (!user || cart.length === 0) return;
       const sellerId = cart[0].sellerId;
       let initialStatus: OrderStatus = "PENDING";
+      let sellerProfile: Profile | null = null;
 
       try {
         const sellerDoc = await getDoc(doc(db, "profiles", sellerId));
         if (sellerDoc.exists()) {
           const sProf = sellerDoc.data() as Profile;
+          sellerProfile = { ...sProf, id: sellerDoc.id };
           if (sProf.order_acceptance_mode === "PREBOOK") {
             initialStatus = "ORDER_REQUESTED";
           }
         } else {
           const demoSeller = Object.values(DEMO_PROFILES).find((p) => p.id === sellerId);
-          if (demoSeller?.order_acceptance_mode === "PREBOOK") {
-            initialStatus = "ORDER_REQUESTED";
+          if (demoSeller) {
+            sellerProfile = demoSeller;
+            if (demoSeller.order_acceptance_mode === "PREBOOK") {
+              initialStatus = "ORDER_REQUESTED";
+            }
           }
         }
       } catch (e) {
         console.warn("Could not fetch seller profile mode, checking demo fallback:", e);
         const demoSeller = Object.values(DEMO_PROFILES).find((p) => p.id === sellerId);
-        if (demoSeller?.order_acceptance_mode === "PREBOOK") {
-          initialStatus = "ORDER_REQUESTED";
+        if (demoSeller) {
+          sellerProfile = demoSeller;
+          if (demoSeller.order_acceptance_mode === "PREBOOK") {
+            initialStatus = "ORDER_REQUESTED";
+          }
         }
       }
 
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const id = `ORD-${otp}`;
+      
+      // Calculate delivery fee based on distance
+      const buyerLat = location?.lat ?? user.latitude ?? FALLBACK_LAT;
+      const buyerLng = location?.lng ?? user.longitude ?? FALLBACK_LNG;
+      const sellerLat = sellerProfile?.latitude ?? FALLBACK_LAT;
+      const sellerLng = sellerProfile?.longitude ?? FALLBACK_LNG;
+      const distance = haversine(buyerLat, buyerLng, sellerLat, sellerLng);
+      const deliveryFee = calculateDeliveryFee(distance);
+      
       const order: Order = {
         id,
         buyer_id: user.id,
         seller_id: sellerId,
         seller_name: cart[0].sellerName,
         buyer_name: user.full_name,
+        buyer_phone: user.phone,
+        buyer_lat: buyerLat !== FALLBACK_LAT ? buyerLat : undefined,
+        buyer_lng: buyerLng !== FALLBACK_LNG ? buyerLng : undefined,
         status: initialStatus,
         total_amount: cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0),
+        delivery_fee: deliveryFee,
         delivery_address: address,
         otp,
         created_at: new Date().toISOString(),
@@ -4320,17 +5358,22 @@ export default function App() {
           quantity: i.quantity,
           unit_price: i.unitPrice,
         })),
+        seller_lat: sellerLat !== FALLBACK_LAT ? sellerLat : undefined,
+        seller_lng: sellerLng !== FALLBACK_LNG ? sellerLng : undefined,
       };
+      
       try {
         await setDoc(doc(db, "orders", id), order);
         setCart([]);
+        
         if (initialStatus === "ORDER_REQUESTED") {
           showToast(`Order request ${id} sent! Waiting for seller confirmation.`, "success");
+          navigate("profile");
         } else {
           await deductProductStock(order.items);
-          showToast(`Order ${id} placed successfully! Stock updated.`, "success");
+          showToast(`Order ${id} placed successfully!`, "success");
+          navigate("profile");
         }
-        navigate("profile");
       } catch (err: any) {
         showToast("Failed to place order: " + err.message, "error");
       }
@@ -4463,6 +5506,7 @@ export default function App() {
           }}
           pendingOrders={orders.filter((o) => o.status === "PENDING")}
           products={products}
+          sellers={sellers}
           readyOrders={orders.filter((o) => o.status === "READY")}
           onAccept={async (id) => {
             try {
@@ -4479,7 +5523,7 @@ export default function App() {
           onComplete={async (id) => {
             try {
               await updateDoc(doc(db, "orders", id), { status: "COMPLETED" });
-              // Record earnings for this delivery
+              // Record earnings for this delivery using the order's delivery fee
               if (user?.id) {
                 await addDoc(collection(db, "earnings"), {
                   volunteer_id: user.id,
