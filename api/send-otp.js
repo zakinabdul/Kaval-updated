@@ -18,9 +18,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ return: false, message: "Valid 10-digit phone number and OTP are required." });
   }
 
-  const apiKey = process.env.FAST2SMS_API_KEY;
+  const apiKey = process.env.FAST2SMS_API_KEY || process.env.VITE_FAST2SMS_API_KEY;
   if (!apiKey) {
-    return res.status(200).json({ return: true, demoMode: true, message: "FAST2SMS_API_KEY environment variable is not set on server." });
+    return res.status(200).json({ return: false, demoMode: true, message: "FAST2SMS_API_KEY environment variable is not set on server." });
   }
 
   try {
