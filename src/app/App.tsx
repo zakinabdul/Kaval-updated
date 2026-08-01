@@ -186,8 +186,7 @@ const DEMO_PROFILES: Record<string, Profile> = {};
 // ─── Admin credentials ────────────────────────────────────────────────────────
 // Any phone number listed here is treated as an admin account.
 // When these numbers log in they are routed directly to the admin panel.
-// For demo/testing the number is 9999900000.
-const ADMIN_PHONES: string[] = ["9999900000"];
+const ADMIN_PHONES: string[] = ["9048472507", "9999900000"];
 
 const INIT_PRODUCTS: Product[] = [];
 
