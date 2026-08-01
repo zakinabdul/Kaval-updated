@@ -3053,7 +3053,7 @@ function VolunteerDashboard({
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [myDeliveries, setMyDeliveries] = useState<Order[]>([]);
   const [otpOrder, setOtpOrder] = useState<Order | null>(null);
-  const [active, setActive] = useState(false);
+  const [active, setActive] = useState(true);
   const [delivery, setDelivery] = useState<Order | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [otpErr, setOtpErr] = useState(false);
@@ -3104,14 +3104,28 @@ function VolunteerDashboard({
     }
   };
 
-  const userLat = user?.latitude ?? FALLBACK_LAT;
-  const userLng = user?.longitude ?? FALLBACK_LNG;
+  const userLat = Number(user?.latitude) || 0;
+  const userLng = Number(user?.longitude) || 0;
 
-  const nearbyPendingOrders = pendingOrders.filter((order) => {
-    const sLat = order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude ?? FALLBACK_LAT;
-    const sLng = order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude ?? FALLBACK_LNG;
+  // Combine pendingOrders and readyOrders into a deduplicated list of available orders
+  const availableOrdersList = [...pendingOrders, ...(readyOrders || [])].filter(
+    (o, idx, arr) => arr.findIndex((item) => item.id === o.id) === idx
+  );
+
+  const nearbyPendingOrders = availableOrdersList.filter((order) => {
+    // Exclude completed or already active deliveries
+    if (order.status === "COMPLETED" || order.status === "CANCELLED" || order.status === "OUT_FOR_DELIVERY") {
+      return false;
+    }
+
+    const sLat = Number(order.seller_lat ?? products.find((p) => p.seller_id === order.seller_id)?.latitude) || 0;
+    const sLng = Number(order.seller_lng ?? products.find((p) => p.seller_id === order.seller_id)?.longitude) || 0;
+
+    // If coordinates are missing for either user or seller, do not filter out — display the order
+    if (!userLat || !userLng || !sLat || !sLng) return true;
+
     const d = haversine(userLat, userLng, sLat, sLng);
-    return d <= 20;
+    return d <= 30; // 30 km radius
   });
 
   const toggleActive = () => {
@@ -5089,7 +5103,7 @@ export default function App() {
               requested_at: new Date().toISOString(),
             });
           }}
-          pendingOrders={orders.filter((o) => o.status === "PENDING")}
+          pendingOrders={orders.filter((o) => ["PENDING", "READY", "ACCEPTED"].includes(o.status))}
           products={products}
           sellers={sellers}
           readyOrders={orders.filter((o) => o.status === "READY")}
