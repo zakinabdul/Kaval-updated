@@ -186,7 +186,7 @@ const DEMO_PROFILES: Record<string, Profile> = {};
 // ─── Admin credentials ────────────────────────────────────────────────────────
 // Any phone number listed here is treated as an admin account.
 // When these numbers log in they are routed directly to the admin panel.
-const ADMIN_PHONES: string[] = ["9061096368", "9048472507", "9999900000"];
+const ADMIN_PHONES: string[] = ["8547990225", "918547990225", "+918547990225", "9061096368", "9048472507", "9999900000"];
 
 const INIT_PRODUCTS: Product[] = [];
 
@@ -846,7 +846,10 @@ function LoginScreen({
       const uid = `phone_${clean}`;
 
       // ── Admin shortcut: if this number is in the admin list, route directly ──
-      if (ADMIN_PHONES.includes(clean)) {
+      if (
+        ADMIN_PHONES.includes(clean) ||
+        ADMIN_PHONES.some((p) => p.replace(/\D/g, "").slice(-10) === clean.slice(-10))
+      ) {
         const adminProfile: Profile = {
           id: uid,
           phone: clean,
